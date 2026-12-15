@@ -12,10 +12,10 @@ from PySide6.QtCore import Qt, QEvent, QObject, QSettings, QSize, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPalette, QPixmap, QGuiApplication, QDesktopServices
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDockWidget, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
+    QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
+    QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
-    QTabWidget, QVBoxLayout, QWidget, QGroupBox, QToolButton)
+    QProgressBar, QVBoxLayout, QWidget, QGroupBox, QToolButton)
 
 from .. import schema as S, __version__
 from ..project import Project, make_branch, write_back, LOCK
@@ -24,6 +24,7 @@ MAC, WIN = sys.platform == "darwin", sys.platform.startswith("win")
 STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
 ACCENT = "#d19a66"
 PAGES = S.STEPS + S.EXTRA_PAGES
+LOG_FILE = Path.home() / ".ursoumap" / "desktop.log"
 PREVIEWS = {
     "data": [("top_genes", {})],
     "qc": [("qc_violin", {"stage": "before"}), ("qc_scatter", {"stage": "before"}), ("qc_violin", {"stage": "after"})],
@@ -298,14 +299,9 @@ class Main(QMainWindow):
         ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); self.side_scroll = ssc; ssc.setFixedWidth(max(300, int(self.fontMetrics().averageCharWidth() * 34))); hl.addWidget(ssc)
         self.stack = QStackedWidget(); hl.addWidget(self.stack, 1)
         self.setCentralWidget(root)
-        dock = QDockWidget("Output", self); dock.setObjectName("dock"); dock.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable)
-        self.tabs = QTabWidget(); self.tabs.setDocumentMode(True)
-        self.out = QPlainTextEdit(readOnly=True); self.out.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont)); self.out.setMaximumBlockCount(20000)
-        self.problems = QListWidget()
-        self.tabs.addTab(self.out, "Output"); self.tabs.addTab(self.problems, "Problems")
-        dock.setWidget(self.tabs); dock.setTitleBarWidget(QWidget()); self.addDockWidget(Qt.BottomDockWidgetArea, dock); self.dock = dock
-        QTimer.singleShot(0, lambda: self.resizeDocks([dock], [120], Qt.Vertical))
         self.status = QStatusBar(); self.setStatusBar(self.status)
+        self.progress = QProgressBar(); self.progress.setFixedWidth(260); self.progress.setTextVisible(True); self.progress.hide()
+        self.status.addPermanentWidget(self.progress)
         self._menus()
         threading.Thread(target=self._detect_tools, daemon=True).start()
 
@@ -351,7 +347,7 @@ class Main(QMainWindow):
             a = v.addAction(pg["title"], lambda k=pg["key"]: self.go(k))
             if pg["n"] <= 9:
                 a.setShortcut(QKeySequence(f"Ctrl+{pg['n']}"))
-        v.addSeparator(); a = v.addAction("Show / hide output", lambda: self.dock.setVisible(not self.dock.isVisible())); a.setShortcut(QKeySequence("Ctrl+J"))
+        v.addSeparator(); a = v.addAction("Open log file", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FILE)))); a.setShortcut(QKeySequence("Ctrl+J"))
         ap = v.addMenu("Appearance")
         for m, lbl in (("system", "Match system"), ("light", "Light"), ("dark", "Dark")):
             ap.addAction(lbl, lambda m=m: (self.settings.setValue("appearance", m), apply_appearance(QApplication.instance(), m), self._style()))
@@ -384,9 +380,20 @@ class Main(QMainWindow):
 
     # ------------------------------------------------------------ helpers
     def log(self, s):
-        self.out.appendPlainText(str(s))
-        if str(s).startswith("ERROR"):
-            self.problems.addItem(str(s)); self.tabs.setTabText(1, f"Problems ({self.problems.count()})")
+        # Progress goes to the terminal and LOG_FILE; the latest line shows in the status bar while a task runs.
+        # Errors are shown in a dialog by _task_done.
+        s = str(s); print(s, flush=True)
+        try:
+            LOG_FILE.parent.mkdir(exist_ok=True)
+            with LOG_FILE.open("a", encoding="utf-8") as fh:
+                fh.write(s + "\n")
+        except OSError:
+            pass
+        last = s.strip().splitlines()[-1] if s.strip() else ""
+        if self.busy and last:
+            self.status.showMessage(last)
+            if self.progress.maximum() and (last.startswith("✓ ") or last.startswith("Integration skipped")):
+                self.progress.setValue(min(self.progress.value() + 1, self.progress.maximum()))
 
     def obs_cols(self, cat=True):
         return [c["name"] for c in self.p.obs_columns() if c["categorical"] or not cat]
@@ -457,10 +464,15 @@ class Main(QMainWindow):
         self.update_nav()
 
     # ------------------------------------------------------------ background tasks
-    def task(self, title, fn, after=None):
+    def task(self, title, fn, after=None, steps=0):
         if self.busy:
             QMessageBox.information(self, "Busy", "Something is still running. Wait for it to finish."); return
-        self.busy = True; self.run_side.setEnabled(False); self.status.showMessage(f"{title}…"); self.dock.show()
+        self.busy = True; self.run_side.setEnabled(False); self.status.showMessage(f"{title}…")
+        if steps:  # step-by-step bar ("2 of 7 steps"); otherwise a busy bar
+            self.progress.setRange(0, steps); self.progress.setValue(0); self.progress.setFormat("%v of %m steps")
+        else:
+            self.progress.setRange(0, 0); self.progress.setFormat("")
+        self.progress.show()
         self.log(f"── {title}")
         self._after = after
 
@@ -473,7 +485,7 @@ class Main(QMainWindow):
         threading.Thread(target=t, daemon=True).start()
 
     def _task_done(self, title, ok, err, res):
-        self.busy = False; self.run_side.setEnabled(True)
+        self.busy = False; self.run_side.setEnabled(True); self.progress.hide()
         if ok:
             self.status.showMessage(f"✓ {title}", 8000)
         else:
@@ -661,7 +673,7 @@ class Main(QMainWindow):
         if key in self.forms:
             p.params[key] = S.coerce(key, {**p.params[key], **self.forms[key].values()})
         steps = S.STEP_KEYS[S.STEP_KEYS.index(key):]
-        self.task("Run " + " → ".join(S.STEP[s]["title"] for s in steps), lambda: p.run_all(steps), lambda _: self.go(steps[-1]))
+        self.task("Run " + " → ".join(S.STEP[s]["title"] for s in steps), lambda: p.run_all(steps), lambda _: self.go(steps[-1]), steps=len(steps))
 
     def run_remaining(self):
         p = self.p
@@ -670,7 +682,7 @@ class Main(QMainWindow):
         steps = [s for s in S.STEP_KEYS if s not in p.done or p.done[s].get("stale")]
         if not steps:
             self.status.showMessage("Every step is up to date.", 5000); return
-        self.task("Run remaining steps", lambda: p.run_all(steps), lambda _: self.go(steps[-1]))
+        self.task("Run remaining steps", lambda: p.run_all(steps), lambda _: self.go(steps[-1]), steps=len(steps))
 
     def save_fig(self, kind, args, style=None, name=None, title=None):
         from ..plots import save_figure

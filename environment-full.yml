@@ -17,7 +17,6 @@ dependencies:
   - scikit-misc
   - python-igraph
   - leidenalg
-  - harmonypy
   - python-pptx
   - flask
   - openpyxl
@@ -37,4 +36,5 @@ dependencies:
   - pip
   - pip:
       - scib-metrics>=0.5
+      - harmonypy            # pip: not reliably on conda-forge
       - -e .
