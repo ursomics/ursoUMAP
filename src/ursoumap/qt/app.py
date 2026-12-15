@@ -9,13 +9,13 @@ from pathlib import Path
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 from PySide6.QtCore import Qt, QEvent, QObject, QSettings, QSize, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPalette, QPixmap, QGuiApplication, QDesktopServices
-from PySide6.QtCore import QUrl
+from PySide6.QtGui import QAction, QColor, QPainter, QFontMetrics, QFont, QFontDatabase, QIcon, QKeySequence, QPalette, QPixmap, QGuiApplication, QDesktopServices
+from PySide6.QtCore import QUrl, QRect, QRectF
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
-    QProgressBar, QVBoxLayout, QWidget, QGroupBox, QToolButton)
+    QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton)
 
 from .. import schema as S, __version__
 from ..project import Project, make_branch, write_back, LOCK
@@ -141,6 +141,60 @@ class ImageLabel(QLabel):
 
 
 # --------------------------------------------------------------------------------------------- schema-driven form
+NAV_TITLE, NAV_SUB, NAV_STATE = Qt.UserRole + 1, Qt.UserRole + 2, Qt.UserRole + 3
+
+
+class NavDelegate(QStyledItemDelegate):
+    """Sidebar step as in the web UI: numbered circle (magenta when open, green when done, red when out of date),
+    bold title, gray subtitle, rounded highlight on the open step."""
+    PAD, GAP = 10, 12
+
+    def _colors(self, pal):
+        dark = pal.color(QPalette.WindowText).lightness() > 128   # light text = dark theme
+        return dict(chip=QColor("#2d2d30" if dark else "#ece6dc"), line=QColor("#4a4a4a" if dark else "#d6d0c6"),
+                    bg=QColor("#1e1e1e" if dark else "#f6f4f0"), mute=QColor("#9d9d9d" if dark else "#6b7280"),
+                    ink=QColor("#e6e6e6" if dark else "#1f2328"), ok=QColor("#2e9e5b"), err=QColor("#d9534f"))
+
+    def _fonts(self, opt):
+        f = QFont(opt.font); tf = QFont(f); tf.setWeight(QFont.DemiBold); sf = QFont(f); sf.setPointSizeF(f.pointSizeF() * 0.86)
+        nf = QFont(f); nf.setPointSizeF(f.pointSizeF() * 0.78); nf.setWeight(QFont.Bold)
+        return tf, sf, nf
+
+    def _geom(self, opt, width):
+        tf, sf, _ = self._fonts(opt); d = int(QFontMetrics(tf).height() * 1.45)
+        tw = max(40, width - 2 * self.PAD - d - self.GAP)
+        return d, tw
+
+    def sizeHint(self, opt, idx):
+        tf, sf, _ = self._fonts(opt); lw = self.parent()
+        w = (lw.viewport().width() if lw is not None and lw.viewport().width() > 50 else 0) or opt.rect.width() or 260; d, tw = self._geom(opt, w)
+        th = QFontMetrics(tf).boundingRect(QRect(0, 0, tw, 10000), Qt.TextWordWrap, idx.data(NAV_TITLE) or "").height()
+        sh = QFontMetrics(sf).boundingRect(QRect(0, 0, tw, 10000), Qt.TextWordWrap, idx.data(NAV_SUB) or "").height()
+        return QSize(w, max(d, th + 2 + sh) + 2 * self.PAD)
+
+    def paint(self, p, opt, idx):
+        c = self._colors(opt.palette); tf, sf, nf = self._fonts(opt); r = opt.rect.adjusted(0, 1, 0, -1)
+        sel = bool(opt.state & QStyle.State_Selected); hov = bool(opt.state & QStyle.State_MouseOver); state = idx.data(NAV_STATE) or ""
+        p.save(); p.setRenderHint(QPainter.Antialiasing)
+        if sel or hov:
+            p.setPen(Qt.NoPen); p.setBrush(c["chip"]); p.drawRoundedRect(QRectF(r), 10, 10)
+        d, tw = self._geom(opt, r.width())
+        circ = QRectF(r.left() + self.PAD, r.center().y() - d / 2, d, d)
+        fill, edge, num = (QColor(ACCENT), QColor(ACCENT), QColor("#ffffff")) if sel else \
+                          (c["ok"], c["ok"], QColor("#ffffff")) if state == "done" else \
+                          (c["err"], c["err"], QColor("#ffffff")) if state == "stale" else (c["bg"], c["line"], c["mute"])
+        pen = p.pen(); pen.setColor(edge); pen.setWidthF(1.5); p.setPen(pen); p.setBrush(fill); p.drawEllipse(circ)
+        p.setFont(nf); p.setPen(num); p.drawText(circ, Qt.AlignCenter, str(idx.data(Qt.UserRole + 4) or ""))
+        x = int(circ.right()) + self.GAP
+        title, sub = idx.data(NAV_TITLE) or "", idx.data(NAV_SUB) or ""
+        th = QFontMetrics(tf).boundingRect(QRect(0, 0, tw, 10000), Qt.TextWordWrap, title).height()
+        sh = QFontMetrics(sf).boundingRect(QRect(0, 0, tw, 10000), Qt.TextWordWrap, sub).height()
+        y = r.center().y() - (th + 2 + sh) // 2
+        p.setFont(tf); p.setPen(c["ink"]); p.drawText(QRect(x, y, tw, th), Qt.TextWordWrap, title)
+        p.setFont(sf); p.setPen(c["mute"]); p.drawText(QRect(x, y + th + 2, tw, sh), Qt.TextWordWrap, sub)
+        p.restore()
+
+
 class Form(QWidget):
     changed = Signal()
 
@@ -287,8 +341,10 @@ class Main(QMainWindow):
         self.branch_box = QComboBox(); self.branch_box.setToolTip("Main project or one of its branches (Subset & recluster)")
         self.branch_box.activated.connect(lambda i: self.switch_branch(self.branch_box.itemData(i))); sv.addWidget(self.branch_box); self.branch_box.hide()
         self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setFocusPolicy(Qt.NoFocus)
+        self.nav.setItemDelegate(NavDelegate(self.nav)); self.nav.setMouseTracking(True); self.nav.setUniformItemSizes(False)
         for pg in PAGES:
-            it = QListWidgetItem(f"{pg['n']}   {pg['title']}"); it.setData(Qt.UserRole, pg["key"]); self.nav.addItem(it)
+            it = QListWidgetItem(); it.setData(Qt.UserRole, pg["key"]); it.setData(Qt.UserRole + 4, pg["n"])
+            it.setData(NAV_TITLE, pg["title"]); it.setData(NAV_SUB, pg.get("sub", "")); self.nav.addItem(it)
         self.nav.currentRowChanged.connect(lambda r: self.go(PAGES[r]["key"]) if r >= 0 else None)
         self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sv.addWidget(self.nav)
         self.run_side = primary("▶  Run remaining steps"); self.run_side.setMinimumHeight(36); self.run_side.clicked.connect(self.run_remaining); sv.addWidget(self.run_side)
@@ -313,11 +369,9 @@ class Main(QMainWindow):
         self.setStyleSheet(f"""
             #side, #sidein {{ border-right: 1px solid palette(mid); }}
             #nav {{ border: none; background: transparent; outline: 0; }}
-            #nav::item {{ border-radius: 8px; padding: 4px 8px; margin: 1px 0; }}
-            #nav::item:selected {{ background: {ACCENT}; color: #ffffff; }}
             #card {{ border: 1px solid palette(mid); border-radius: 10px; }}
             QPushButton#primary {{ background: {ACCENT}; color: #ffffff; border: none; border-radius: 7px; padding: 0 {px + 6}px; min-height: {ch}px; font-weight: 600; }}
-            QPushButton#primary:hover {{ background: #e0ad7c; }} QPushButton#primary:disabled {{ background: #6b5a48; color: #333; }}
+            QPushButton#primary:hover {{ background: #F0649E; }} QPushButton#primary:disabled {{ background: #6e3a52; color: #c9c9c9; }}
             QCheckBox {{ spacing: 8px; }}
             QCheckBox::indicator, QAbstractItemView::indicator {{ width: {ind}px; height: {ind}px; border: 2px solid #8a8a8a; border-radius: 5px; background: palette(base); }}
             QCheckBox::indicator:hover {{ border-color: {ACCENT}; }}
@@ -427,15 +481,18 @@ class Main(QMainWindow):
         for i, pg in enumerate(PAGES):
             k = pg["key"]; x = st.get(k, {})
             if k in S.STEP:
-                sub = ("⚠ out of date · " if x.get("stale") else "") + (x["summary"] if (x.get("done") or x.get("skipped")) else pg["sub"])
-                mark = "✓ " if x.get("done") and not x.get("stale") else ""
+                sub = ("out of date · " if x.get("stale") else "") + (x["summary"] if (x.get("done") or x.get("skipped")) else pg["sub"])
+                state = "stale" if x.get("stale") else "done" if (x.get("done") or x.get("skipped")) else ""
             else:
                 sub = {"plots": f"{len(self.p.figures)} figures saved", "report": "PPTX, tables, objects",
-                       "subset": f"branch {self.p.branch}" if self.p.branch else f"{len(self.root.branches)} branch" + ("" if len(self.root.branches) == 1 else "es")}[k]; mark = ""
-            sub = sub if len(sub) < 42 else sub[:40] + "…"
-            self.nav.item(i).setText(f"{pg['n']}   {mark}{pg['title']}\n      {sub}")
-            self.nav.item(i).setSizeHint(QSize(200, self.nav.fontMetrics().lineSpacing() * 2 + 14))
-        self.nav.setFixedHeight(sum(self.nav.sizeHintForRow(i) + 2 for i in range(self.nav.count())) + 6)
+                       "subset": f"branch {self.p.branch}" if self.p.branch else f"{len(self.root.branches)} branch" + ("" if len(self.root.branches) == 1 else "es")}[k]; state = ""
+            sub = sub if len(sub) < 70 else sub[:68] + "…"
+            it = self.nav.item(i); it.setData(NAV_SUB, sub); it.setData(NAV_STATE, state)
+        self._fit_nav()
+
+    def _fit_nav(self):
+        self.nav.doItemsLayout()
+        self.nav.setFixedHeight(sum(self.nav.sizeHintForRow(i) + 1 for i in range(self.nav.count())) + 6)
         self.branch_box.clear(); self.branch_box.addItem("main project", "")
         for b in self.root.branches:
             self.branch_box.addItem(f"branch: {b}", b)
@@ -582,7 +639,7 @@ class Main(QMainWindow):
                     form.set_value("outdir", str(Path(f).with_suffix("")) + "_ursoumap"); form.set_value("name", Path(f).stem)
             form.changed.connect(autofill)
         row = QHBoxLayout()
-        b = primary(f"▶  Run {s['title']}"); b.clicked.connect(lambda: self.run_step(s["key"])); row.addWidget(b)
+        b = primary(f"▶  Run {s['title']}".replace("&", "&&")); b.clicked.connect(lambda: self.run_step(s["key"])); row.addWidget(b)
         if s["key"] != "data":
             b2 = QPushButton("Run this and all later steps"); b2.clicked.connect(lambda: self.run_from(s["key"])); row.addWidget(b2)
         row.addStretch(1); cv.addLayout(row); v.addWidget(c)
