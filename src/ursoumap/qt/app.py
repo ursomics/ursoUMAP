@@ -230,7 +230,7 @@ class Form(QWidget):
 
     def __init__(self, fields, values, obs_cols=lambda: [], ncols=None, pick_parent=None):
         """ncols=None: as many columns as fit (like the web UI's grid), re-flowed when the window is resized."""
-        super().__init__(); self.fields = fields; self.w = {}; self.rows = {}; self.spans = {}; self.vis = {}; self.fixed_cols = ncols; self._cols = 0
+        super().__init__(); self.fields = fields; self.w = {}; self.rows = {}; self.spans = {}; self.vis = {}; self.fixed_cols = ncols; self._cols = 0; self.helps = []
         g = QGridLayout(self); g.setContentsMargins(0, 0, 0, 0); g.setHorizontalSpacing(18); g.setVerticalSpacing(10); self.grid = g
         for f in fields:
             if f["type"] == "colormap":
@@ -248,7 +248,7 @@ class Form(QWidget):
                         w.addItem(txt, k)
                     i = w.findData(val); w.setCurrentIndex(max(0, i)); w.currentIndexChanged.connect(self.changed)
                 elif t == "choice_multi":
-                    w = QWidget(); hl = QHBoxLayout(w); hl.setContentsMargins(0, 0, 0, 0); w.boxes = []
+                    w = QWidget(); hl = QHBoxLayout(w); hl.setContentsMargins(0, 0, 0, 0); hl.setSpacing(16); w.boxes = []
                     for k, txt in f["choices"]:
                         cb = QCheckBox(txt); cb.setProperty("val", k); cb.setChecked(k in (val or [])); cb.toggled.connect(self.changed)
                         hl.addWidget(cb); w.boxes.append(cb)
@@ -282,7 +282,7 @@ class Form(QWidget):
                     w = QLineEdit(str(val if val is not None else "")); w.editingFinished.connect(self.changed)
                 v.addWidget(w)
             if f.get("help"):
-                hl_ = dim(f["help"]); scaled(hl_, 0.85); v.addWidget(hl_)
+                hl_ = dim(f["help"]); scaled(hl_, 0.85); v.addWidget(hl_); self.helps.append(hl_)
             v.addStretch(1)
             self.spans[f["key"]] = "full" if t in ("file", "dir", "choice_multi") else 1
             self.w[f["key"]] = w; self.rows[f["key"]] = box
@@ -316,7 +316,18 @@ class Form(QWidget):
         self._cols = n
 
     def resizeEvent(self, e):
-        super().resizeEvent(e); self._relayout()
+        super().resizeEvent(e); self._relayout(); QTimer.singleShot(0, self._fit_help)
+
+    def _fit_help(self):
+        """A grid does not give wrapped help text the height it needs, so it overlapped the next field: reserve it."""
+        try:
+            for lb in self.helps:
+                if lb.width() > 20:
+                    h = lb.heightForWidth(lb.width())
+                    if h > 0 and lb.minimumHeight() != h:
+                        lb.setMinimumHeight(h)
+        except RuntimeError:
+            pass
 
     def _paint(self, b):
         c = b.property("color"); b.setText(c); b.setStyleSheet(f"QPushButton{{background:{c};color:{'#000' if QColor(c).lightness() > 128 else '#fff'};}}")
