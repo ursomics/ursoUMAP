@@ -441,7 +441,7 @@ class Main(QMainWindow):
         threading.Thread(target=self._detect_tools, daemon=True).start()
 
     def _style(self):
-        pt = QApplication.font().pointSizeF(); ind = max(22, int(pt * 1.6)); rad = ind // 2 + 1; chk, dot = _indicator_images(); chev = _indicator_images(True)
+        pt = QApplication.font().pointSizeF(); ind = max(18, int(pt * 1.35)); rad = ind // 2 + 1; chk, dot = _indicator_images(); chev = _indicator_images(True)
         ch = int(pt * 2.9); px = max(12, int(pt * 0.9))
         dark = QApplication.palette().color(QPalette.WindowText).lightness() > 128
         muted = "#b8b8b8" if dark else "#4b5563"   # explanation text: softer than body text, still easy to read
@@ -458,7 +458,7 @@ class Main(QMainWindow):
             QPushButton#inst {{ min-height: 0px; padding: 0 {px}px; }}
             QPushButton#primary {{ background: {ACCENT}; color: #ffffff; border: none; border-radius: 7px; padding: 0 {px + 6}px; min-height: {ch}px; font-weight: 600; }}
             QPushButton#primary:hover {{ background: #F0649E; }} QPushButton#primary:disabled {{ background: #6e3a52; color: #c9c9c9; }}
-            QCheckBox {{ spacing: 8px; }}
+            QCheckBox {{ spacing: 8px; min-height: {ind + 8}px; padding: 2px 0px; }}
             QCheckBox::indicator, QAbstractItemView::indicator {{ width: {ind}px; height: {ind}px; border: 2px solid #8a8a8a; border-radius: 5px; background: palette(base); }}
             QCheckBox::indicator:hover {{ border-color: {ACCENT}; }}
             QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; image: url({chk}); }}
