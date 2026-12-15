@@ -107,27 +107,6 @@ def card(title=None, desc=None):
     return box, v
 
 
-def fold_card(title, desc, settings, key, default=True):
-    """A card whose heading opens and closes it (remembered per section)."""
-    box = QFrame(); box.setObjectName("card")
-    v = QVBoxLayout(box); v.setContentsMargins(20, 12, 20, 12); v.setSpacing(8)
-    head = scaled(QPushButton(), 1.2, True); head.setObjectName("foldhead"); head.setCursor(Qt.PointingHandCursor); head.setFlat(True)
-    head.setStyleSheet("QPushButton#foldhead{text-align:left;border:none;background:transparent;padding:4px 0;}")
-    body = QWidget(); bv = QVBoxLayout(body); bv.setContentsMargins(0, 0, 0, 6); bv.setSpacing(8)
-    if desc:
-        bv.addWidget(dim(desc))
-    v.addWidget(head); v.addWidget(body)
-    sk = f"studio_open/{key}"
-    is_open = settings.value(sk, default)
-    is_open = is_open if isinstance(is_open, bool) else str(is_open).lower() == "true"
-
-    def show(o):
-        body.setVisible(o); head.setText(("▾  " if o else "▸  ") + title); head.setToolTip("Click to " + ("hide" if o else "show") + " these settings")
-    head.clicked.connect(lambda: (settings.setValue(sk, not body.isVisible()), show(not body.isVisible())))
-    show(is_open)
-    return box, bv
-
-
 def primary(text):
     b = QPushButton(text); b.setObjectName("primary"); return b
 
@@ -1309,7 +1288,7 @@ class Main(QMainWindow):
             self.studio_from = getattr(self, "_studio_from_next", None); self._studio_from_next = None
         self._studio_rebuild = False
         split = QSplitter(); left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0)
-        c, cv = fold_card("Figure", S.SECTION_HELP["figure"], self.settings, "Figure"); kc = QComboBox()
+        c, cv = card("Figure", S.SECTION_HELP["figure"]); kc = QComboBox()
         for k in kinds:
             kc.addItem(k["label"], k["key"])
         kc.setCurrentIndex(kc.findData(kind)); cv.addWidget(kc)
@@ -1317,7 +1296,7 @@ class Main(QMainWindow):
         groups = list(dict.fromkeys(f["group"] for f in S.STYLE_FIELDS))
         self.style_forms = []; self.style_cards = []; scols = 2 if self.fontMetrics().averageCharWidth() < 9 else 1   # one column with large text, so the preview stays big
         for g in groups:
-            c, cv = fold_card(g, S.SECTION_HELP.get(g), self.settings, g, default=False)
+            c, cv = card(g, S.SECTION_HELP.get(g))
             f = Form([x for x in S.STYLE_FIELDS if x["group"] == g], self.style, ncols=scols); f.changed.connect(self._studio_changed); self.style_forms.append(f); cv.addWidget(f)
             self.style_cards.append((c, f))
             if g == "Colors":
@@ -1349,10 +1328,15 @@ class Main(QMainWindow):
         row = QHBoxLayout(); self.fname = QLineEdit(); self.fname.setPlaceholderText("file name (optional)"); self.ftitle = QLineEdit(); self.ftitle.setPlaceholderText("slide title (optional)")
         sb = primary("Save figure"); sb.clicked.connect(lambda: self.save_fig(self.studio_plot[0], self.studio_plot[1], S.coerce_style(self.style), self.fname.text().strip(), self.ftitle.text().strip()))
         row.addWidget(self.fname, 1); row.addWidget(self.ftitle, 1); row.addWidget(sb); rv.addLayout(row)
-        self.pmsg = dim(""); rv.addWidget(self.pmsg); self.pimg = ImageLabel(); self.pimg.setMinimumHeight(480); rv.addWidget(self.pimg, 1)
+        self.pmsg = dim(""); rv.addWidget(self.pmsg); self.pimg = ImageLabel(); self.pimg.setMinimumHeight(420); rv.addWidget(self.pimg, 1)
+        rv.addWidget(QLabel(f"<b>Saved figures</b> ({len(p.figures)})")); gl = self.gallery(False)
+        gl.setIconSize(QSize(120, 82)); gl.setMinimumHeight(0); gl.setFixedHeight(150); gl.setFlow(QListWidget.LeftToRight); gl.setWrapping(False)
+        for i in range(gl.count()):
+            gl.item(i).setSizeHint(QSize(136, 118))
+        gl.setToolTip(f"In {p.outdir / 'figures'}. Pick them for the report on the next page.")
+        rv.addWidget(gl if p.figures else dim("None yet. Save figure adds the one above here and to the report."))
         split.addWidget(lsc); split.addWidget(right); split.setStretchFactor(1, 1); split.setMinimumHeight(760)
         v.addWidget(split)
-        c, cv = card("Saved figures", f"In {p.outdir / 'figures'}. Pick them for the report on the next page."); cv.addWidget(self.gallery(False)); v.addWidget(c)
         kc.currentIndexChanged.connect(lambda: (setattr(self, "studio_plot", (kc.currentData(), {})), self._arg_form(), self._draw_soon()))
         self._draw_timer = QTimer(self, singleShot=True, interval=350); self._draw_timer.timeout.connect(self._draw)
         self._arg_form(); self._draw()

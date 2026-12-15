@@ -15,7 +15,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:calc(14px * var(--k))/1
 .chip.ok{color:var(--ok)}.chip.bad{color:var(--err)}
 section{display:none}section.on{display:block}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
-.card h2{margin:0 0 4px;font-size:calc(16px * var(--k))}.why{margin:0 0 12px;color:var(--mute);line-height:1.45}details.grp .why{margin:2px 0 10px}.card p.d{margin:0 0 12px;color:var(--mute)}
+.card h2{margin:0 0 4px;font-size:calc(16px * var(--k))}.why{margin:0 0 12px;color:var(--mute);line-height:1.45}.grp .why{margin:2px 0 10px}.card p.d{margin:0 0 12px;color:var(--mute)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
 label.f{display:block;font-weight:600;font-size:calc(13px * var(--k))}
 label.f small{display:block;font-weight:400;color:var(--mute);margin-top:2px}
@@ -134,8 +134,8 @@ table.t td.num{text-align:right;font-variant-numeric:tabular-nums}
 .studio .ctl{position:sticky;top:10px;max-height:calc(100vh - 30px);overflow:auto;padding-right:4px}
 .studio .stage{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:420px;display:flex;flex-direction:column;gap:10px}
 .studio .stage img{max-width:100%;align-self:center;background:#fff;border-radius:6px}
-details.grp{border:1px solid var(--line);border-radius:10px;margin-bottom:10px;background:var(--panel)}
-details.grp summary{cursor:pointer;padding:9px 12px;font-weight:600}details.grp>div{padding:2px 12px 12px}
+details.grp,div.grp{border:1px solid var(--line);border-radius:10px;margin-bottom:10px;background:var(--panel)}
+details.grp summary{cursor:pointer;padding:9px 12px;font-weight:600}details.grp>div,div.grp>div{padding:2px 12px 12px}
 .grp .fgrid{grid-template-columns:1fr 1fr}
 .colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:6px}
 .colors label{display:flex;align-items:center;gap:6px;font-size:calc(12px * var(--k));border:1px solid var(--line);border-radius:6px;padding:3px 6px;overflow:hidden}
@@ -146,6 +146,9 @@ details.grp summary{cursor:pointer;padding:9px 12px;font-weight:600}details.grp>
 .gal .gi img{width:100%;height:130px;object-fit:contain;background:#fff;border-radius:6px}
 .gal .gi .tt{font-size:calc(12px * var(--k));font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gal .gi .cap{font-size:calc(11px * var(--k));color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+div.grp>h3{margin:0;padding:10px 12px 2px;font-size:calc(15px * var(--k))}
+.savedbox{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.gal.small{display:flex;gap:8px;overflow-x:auto;margin-top:6px;padding-bottom:4px}.gal.small .gi{flex:0 0 130px}.gal.small .gi img{height:78px}.gal.small .gi .cap{display:none}
 .gal .gi.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .gal .gi .ck{position:absolute;top:10px;left:10px}
 .gal .gi .ord{position:absolute;top:10px;right:10px;background:var(--accent);color:var(--accent-ink);border-radius:99px;font-size:calc(11px * var(--k));font-weight:700;padding:1px 8px}
@@ -501,8 +504,8 @@ function renderStudio(m){
   if(PLOT.args.color==='leiden'&&!(PJ.obs||[]).some(c=>c.name==='leiden')){const sk=PJ.params.data.sample_key;if(sk)PLOT.args.color=sk;else delete PLOT.args.color}   // not clustered yet
   const groups=[...new Set(ST.style_fields.map(f=>f.group))];
   m.innerHTML=`<div class="studio"><div class="ctl">
-   <details class="grp" open><summary>Figure</summary><div>${hlp('figure')}<label class="f">Plot type<select id="pk">${kinds.map(k=>`<option value="${k.key}" ${k.key===PLOT.kind?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><div id="pargs" class="fgrid" style="grid-template-columns:1fr;margin-top:8px"></div></div></details>
-   ${groups.map(g=>`<details class="grp" data-grp="${g}" ${grpOpen(g)?'open':''}><summary>${g}</summary><div>${hlp(g)}<div class="fgrid">${ST.style_fields.filter(f=>f.group===g&&f.type!=='colormap').map(f=>fieldHTML('st',f,STYLE[f.key])).join('')}</div>${g==='Colors'?'<div id="grpColors"></div>':''}</div></details>`).join('')}
+   <div class="grp"><h3>Figure</h3><div>${hlp('figure')}<label class="f">Plot type<select id="pk">${kinds.map(k=>`<option value="${k.key}" ${k.key===PLOT.kind?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><div id="pargs" class="fgrid" style="grid-template-columns:1fr;margin-top:8px"></div></div></div>
+   ${groups.map(g=>`<div class="grp" data-grp="${g}"><h3>${g}</h3><div>${hlp(g)}<div class="fgrid">${ST.style_fields.filter(f=>f.group===g&&f.type!=='colormap').map(f=>fieldHTML('st',f,STYLE[f.key])).join('')}</div>${g==='Colors'?'<div id="grpColors"></div>':''}</div></div>`).join('')}
    <div class="row"><button class="btn sm" id="stDefault" title="Use these settings for every new figure in this project">Save as project style</button><button class="btn sm" id="stReset">Reset style</button></div>
   </div><div><div class="row" style="margin-bottom:10px;gap:8px">
      <button class="btn sm" id="stUndo" title="Undo the last change (Cmd/Ctrl+Z)">↶ Undo</button><button class="btn sm" id="stRedo" title="Redo (Cmd/Ctrl+Shift+Z)">↷ Redo</button>
@@ -510,7 +513,7 @@ function renderStudio(m){
      ${STUDIO_FROM&&STUDIO_FROM!=='plots'&&PAGES().some(p=>p.key===STUDIO_FROM)?`<button class="btn sm" id="stBack" title="Leave without saving">← Back to ${esc(PAGES().find(p=>p.key===STUDIO_FROM).title)}</button>`:''}</div>
    <div class="stage"><div class="row"><input type="text" id="fname" placeholder="file name (optional)" style="flex:1;margin:0"><input type="text" id="ftitle" placeholder="slide title (optional)" style="flex:1;margin:0"><button class="btn pri" id="fsave">Save figure</button></div>
    <div class="hint" id="pmsg"></div><img id="pimg" alt=""></div>
-   <div class="card" style="margin-top:16px"><h2>Saved figures</h2><p class="d">In <code>${esc(PJ.outdir)}/figures</code>. Pick them for the report on the next page.</p><div class="gal" id="sgal"></div></div></div></div>`;
+   <div class="savedbox"><b>Saved figures</b> <span class="hint" title="${esc(PJ.outdir)}/figures">Pick them for the report on the next page.</span><div class="gal small" id="sgal"></div></div></div></div>`;
   const draw=debounce(drawPlot,350);
   $('#pk').onchange=()=>{PLOT={kind:$('#pk').value,args:{}};argForm();draw()};
   argForm();
@@ -548,11 +551,9 @@ function argForm(){const k=ST.plot_kinds.find(x=>x.key===PLOT.kind);const a=PLOT
   const draw=debounce(()=>{read();drawPlot();groupColors()},400);
   $$('[data-arg]').forEach(el=>{el.addEventListener('change',draw);if(el.dataset.arg==='genes')el.addEventListener('input',debounce(async()=>{const q=el.value.split(/[\s,;]+/).pop();if(q.length<2)return;const g=await jget('/api/genes?q='+encodeURIComponent(q));$('#geneList').innerHTML=g.map(x=>`<option>${esc(x)}</option>`).join('')},250))});
   groupColors()}
-function grpOpen(g){const v=localStorage.getItem('um_grp_'+g);return v==='1'}   // remembered per section
-document.addEventListener('toggle',e=>{const d=e.target;if(d.matches&&d.matches('details.grp[data-grp]'))localStorage.setItem('um_grp_'+d.dataset.grp,d.open?'1':'0')},true);
 function styleScope(){const use=new Set((ST.style_for||{})[PLOT.kind]||ST.style_fields.map(f=>f.key));   // only the options this figure uses
   ST.style_fields.forEach(f=>{const el=$('#f_st_'+f.key);const fld=el&&el.closest('.fld');if(fld)fld.classList.toggle('hide',!use.has(f.key))});
-  $$('details.grp[data-grp]').forEach(d=>{const g=d.dataset.grp;d.classList.toggle('hide',!ST.style_fields.some(f=>f.group===g&&use.has(f.key)))});
+  $$('.grp[data-grp]').forEach(d=>{const g=d.dataset.grp;d.classList.toggle('hide',!ST.style_fields.some(f=>f.group===g&&use.has(f.key)))});
   const gc=$('#grpColors');if(gc)gc.classList.toggle('hide',!use.has('colors'))}
 async function groupColors(){const box=$('#grpColors');if(!box)return;const col=PLOT.args.color||PLOT.args.groupby;const c=(PJ.obs||[]).find(x=>x.name===col&&x.categorical);
   if(!c){box.innerHTML='<p class="hint">Color by a group column to pick a color per group.</p>';return}
