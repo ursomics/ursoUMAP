@@ -253,7 +253,7 @@ STYLE_FIELDS = [
     F(key="show_counts", label="Show cell counts in legend", type="bool", default=False, group="Labels"),
     F(key="repel", label="Move labels apart (with leader lines)", type="bool", default=True, group="Labels",
       help="Labels on the clusters are pushed off each other and off dense cells; a gray line points back to the group."),
-    F(key="label_bold", label="Bold labels", type="bool", default=False, group="Labels"),
+    F(key="label_bold", label="Bold labels", type="bool", default=False, group="Labels", help="Labels on the clusters in bold type; off = normal weight."),
     F(key="label_min_cells", label="Label groups with at least n cells", type="int", default=10, min=0, max=100000, group="Labels",
       help="Smaller groups get no label on the plot (they stay in the legend)."),
     F(key="show_total", label="Show total cell count", type="bool", default=True, group="Labels",
