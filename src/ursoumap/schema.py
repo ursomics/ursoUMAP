@@ -177,9 +177,9 @@ STEP = {s["key"]: s for s in STEPS}
 
 # pages after the analysis steps (no fields of their own here)
 EXTRA_PAGES = [
-    dict(key="plots", n=10, title="Plot studio", sub="Figures, colors, export"),
-    dict(key="report", n=11, title="Report & export", sub="PPTX, tables, objects"),
-    dict(key="subset", n=12, title="Subset & recluster", sub="Branches"),
+    dict(key="subset", n=10, title="Subset & recluster", sub="Branches"),
+    dict(key="plots", n=11, title="Plot studio", sub="Figures, colors, export"),
+    dict(key="report", n=12, title="Report & export", sub="PPTX, tables, objects"),
 ]
 
 # ------------------------------------------------------------------------- plot style (Plot studio)

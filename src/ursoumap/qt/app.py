@@ -802,6 +802,8 @@ class Main(QMainWindow):
             self._page_step(w.body, S.STEP[key])
         else:
             getattr(self, f"_page_{key}")(w.body)
+        if key != "plots":   # Plot studio fills the window and has its own Back button
+            w.body.addWidget(self._step_nav(i))
         w.body.addStretch(1)
         for cb in w.findChildren(QComboBox):   # long choices must not force the page wider than the window
             cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
@@ -809,6 +811,18 @@ class Main(QMainWindow):
         if old is not None:
             self.stack.removeWidget(old); old.deleteLater()
         self.update_nav()
+
+    def _step_nav(self, i):
+        """← Previous step / Next step → at the bottom of a page, named after the pages they open."""
+        bar = QWidget(); h = QHBoxLayout(bar); h.setContentsMargins(0, 10, 0, 4)
+        if i > 0:
+            pv = PAGES[i - 1]; b = scaled(QPushButton(f"←  {pv['n']}. {pv['title']}".replace('&', '&&')), 1.0)
+            b.setToolTip("Previous step"); b.clicked.connect(lambda: self.go(pv["key"])); h.addWidget(b)
+        h.addStretch(1)
+        if i + 1 < len(PAGES):
+            nx = PAGES[i + 1]; b = scaled(QPushButton(f"Next: {nx['n']}. {nx['title']}  →".replace('&', '&&')), 1.0, True)
+            b.setObjectName("primary"); b.setToolTip("Next step"); b.clicked.connect(lambda: self.go(nx["key"])); h.addWidget(b)
+        return bar
 
     # ------------------------------------------------------------ background tasks
     def task(self, title, fn, after=None, steps=0):

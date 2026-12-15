@@ -47,6 +47,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .fb{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:8px 0}
 .fb div{padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)}.fb div:hover{background:var(--chip)}
 .hide{display:none!important}
+.stepnav{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:14px 0 0}.stepnav .btn{font-size:calc(14px * var(--k));padding:9px 16px}
 details.about{border-left:5px solid var(--accent)}details.about>summary{cursor:pointer;font-weight:700;font-size:calc(17px * var(--k));list-style:none}details.about>summary::before{content:'▾  ';color:var(--mute)}details.about:not([open])>summary::before{content:'▸  '}
 .ab-body{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:22px;margin-top:12px;align-items:center}
 .ab-scheme{display:flex;align-items:stretch;gap:6px}.ab-ar{align-self:center;color:var(--mute);font-size:20px;font-weight:700}
@@ -181,7 +182,7 @@ div.grp>h3{margin:0;padding:10px 12px 2px;font-size:calc(15px * var(--k))}
 .branchbox{background:var(--chip);border-radius:10px;padding:8px 10px;font-size:calc(12px * var(--k))}
 .branchbox select{margin-top:4px;padding:4px 6px}
 canvas#lasso{width:100%;height:520px;background:#fff;border-radius:8px;border:1px solid var(--line);cursor:crosshair;touch-action:none}
-main{padding-bottom:280px}
+main{padding-bottom:0}.stepnav{max-width:1080px;padding:0 36px 280px;box-sizing:border-box}
 @media (max-width:860px){#logDock{left:0}.studio{grid-template-columns:1fr}.studio .ctl{position:static;max-height:none}}
 
 /* ---- text size: Normal / Large (default) / Larger; taller buttons and inputs ---- */
@@ -240,6 +241,7 @@ main{max-width:1200px}
 <div class="content">
 <div class="topbar"><h2 id="stepTitle"></h2><p id="stepSub"></p></div>
 <main id="main"></main>
+<nav id="stepNav" class="stepnav"></nav>
 </div>
 </div>
 <div id="logDock" class="min"><div class="bar" id="logBar"><b>Output</b><span id="jobState">Ready</span><button class="btn sm" id="logClear">Clear</button><span id="logTog">▲</span></div><pre class="log" id="log"></pre></div>
@@ -272,8 +274,13 @@ function navRender(){
   $('#branchSel').innerHTML=`<option value="">main project</option>`+br.map(b=>`<option ${PJ.branch===b?'selected':''}>${esc(b)}</option>`).join('');
 }
 function subFor(s){if(s.key==='plots')return `${(PJ.figures||[]).length} figures saved`;if(s.key==='report')return (PJ.reports||[]).length?`${PJ.reports.length} report(s)`:'PPTX, tables, objects';if(s.key==='subset')return PJ.branch?`in branch ${PJ.branch}`:`${(PJ.branches||[]).length} branches`;return s.sub}
-function go(k){if(k==='plots'&&CUR!=='plots'){STUDIO_FROM=CUR;HIST=[];REDO=[]}CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Branch ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();window.scrollTo(0,0)}
+function go(k){if(k==='plots'&&CUR!=='plots'){STUDIO_FROM=CUR;HIST=[];REDO=[]}CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Branch ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();stepNav();window.scrollTo(0,0)}
 const stepIdx=()=>Object.fromEntries(ST.steps.map((s,i)=>[s.key,i]));
+function stepNav(){   // ← previous / next → at the bottom of every page except Plot studio (it has its own Back button)
+  const P=PAGES(),i=P.findIndex(x=>x.key===CUR),pv=P[i-1],nx=P[i+1],el=$('#stepNav');
+  if(CUR==='plots'){el.innerHTML='';return}
+  el.innerHTML=(pv?`<button class="btn" data-go="${pv.key}" title="Previous step">←&ensp;${pv.n}. ${esc(pv.title)}</button>`:'<span></span>')+(nx?`<button class="btn pri" data-go="${nx.key}" title="Next step">Next: ${nx.n}. ${esc(nx.title)}&ensp;→</button>`:'');
+  el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go))}
 function render(){const m=$('#main');const s=ST.steps.find(x=>x.key===CUR);
   if(s)return renderStep(m,s);if(CUR==='plots')return renderStudio(m);if(CUR==='report')return renderReport(m);if(CUR==='subset')return renderSubset(m)}
 
