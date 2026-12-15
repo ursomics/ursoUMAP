@@ -313,7 +313,8 @@ function renderStep(m,s){
   let h=`<div class="card"><h2>About this step</h2><div class="xhelp" style="margin-top:6px">${esc(s.intro||'')}</div></div>`;
   const runbar=`<div class="runbar"><button class="btn pri" id="runStep">&#9654;&ensp;Run ${esc(s.title)}</button>
      ${s.key!=='data'?`<button class="btn" id="runFrom" title="Run this step and every step after it">Run this and all later steps</button>`:`<button class="btn" id="openProj" title="Continue an earlier analysis: pick its output folder (it has a project.json)">Open earlier output folder…</button>`}
-     <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div>`;
+     <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div>
+     ${s.key!=='data'?'<div class="h" style="margin-top:6px">Run: only this step, with the settings above. Run this and all later steps: this step, then every step after it (use it after changing a setting here, so the later results match).</div>':''}`;
   h+=`<div class="card"><h2>Settings</h2>${hlp('settings')}<div class="fgrid" id="form">${s.fields.map(f=>fieldHTML(s.key,f,v[f.key])).join('')}</div>
      ${s.key==='data'?fileInfoHTML():runbar}</div>`;
   if(s.key==='data')h+=(PJ.has_obs?metaCard():'')+`<div class="runline">${runbar}</div>`;

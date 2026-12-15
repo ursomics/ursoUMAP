@@ -252,6 +252,63 @@ STYLE_FIELDS = [
 ]
 STYLE_DEFAULTS = {f["key"]: copy.deepcopy(f["default"]) for f in STYLE_FIELDS}
 
+# Short notes for settings whose definition above has none: what it does, and a typical value.
+_NOTES = {
+    ("data", "name"): "Used for the output folder and file names. Letters, numbers and _ work best.",
+    ("qc", "mode"): "Automatic removes outliers measured against each sample's own median, so it adapts to the data. Fixed uses the numbers you type.",
+    ("qc", "nmads_mt"): "Cells above median + n × MAD in % mitochondrial reads are removed (never above Max %). 3 is typical.",
+    ("qc", "min_genes"): "Cells with fewer detected genes are removed in both modes (empty droplets, debris). 200 is the usual choice.",
+    ("qc", "min_counts"): "Cells with fewer total counts are removed. 0 = off; 500 is a common value.",
+    ("qc", "min_cells"): "Genes seen in fewer cells are dropped; they carry almost no information. 3 is typical.",
+    ("qc", "per_sample"): "Recommended: each sample gets its own thresholds, so a deeper-sequenced sample is not over-filtered.",
+    ("doublets", "ambient"): "Removes background RNA that leaked into every droplet. None is fine for most data; try decontX if marker genes show up in every cluster.",
+    ("doublets", "doublet_method"): "Finds droplets that held two cells. Scrublet is quick and needs nothing extra; scDblFinder (R) is often a bit more accurate.",
+    ("normalize", "method"): "Total-count + log1p is the standard. Pearson residuals can separate rare cell types better, but it is slower.",
+    ("normalize", "hvg_flavor"): "How the variable genes are picked. seurat_v3 on raw counts is the usual choice.",
+    ("normalize", "n_top_genes"): "Genes used for PCA, UMAP and clustering. 2000 is standard; 3000–5000 for very diverse tissues.",
+    ("normalize", "exclude"): "These genes are left out of the variable genes, so they cannot drive the clusters. They stay in the data for plots.",
+    ("reduce", "n_pcs_compute"): "How many components to calculate; the elbow plot then suggests how many to use. 50 is plenty.",
+    ("reduce", "spread"): "Together with min distance: how spread out the UMAP clusters are. 1.0 is the default.",
+    ("reduce", "seed"): "Same seed = the same UMAP every run. Change it only to check that the picture is stable.",
+    ("reduce", "engine"): "Scanpy runs here in Python; Seurat runs the same steps in R (needs R with Seurat installed).",
+    ("cellcycle", "score"): "Gives every cell S and G2M scores and a phase (G1, S, G2M) from known cell-cycle genes.",
+    ("cellcycle", "regress"): "Removes these effects before PCA. Leave empty unless cycling cells split clusters that should be one.",
+    ("integrate", "methods"): "Removes sample (batch) differences so the same cell type from different samples clusters together. Harmony is fast and a good start.",
+    ("integrate", "scvi_latent"): "Size of scVI's learned space. 10–30 is typical; 30 is the default.",
+    ("integrate", "benchmark"): "Scores each method on mixing samples and keeping cell types apart (scIB), so you can pick the best.",
+    ("integrate", "use"): "Which result the next steps build on. 'Best' takes the method with the highest scIB score.",
+    ("cluster", "res_min"): "Lowest Leiden resolution to try. Low values give few, large clusters.",
+    ("cluster", "res_max"): "Highest resolution to try. High values give many small clusters.",
+    ("cluster", "res_step"): "Distance between the resolutions tried. 0.1 gives a fine sweep; 0.2 is faster.",
+    ("cluster", "seed"): "Same seed = the same clusters every run.",
+    ("cluster", "engine"): "Scanpy Leiden runs here; Seurat FindClusters runs in R.",
+    ("markers", "groupby"): "Find marker genes for each group of this column, usually the clusters (leiden).",
+    ("markers", "method"): "Wilcoxon is the standard and robust choice.",
+    ("markers", "min_logfc"): "How much higher a gene must be in the cluster than in the rest. 0.25 is the Seurat default; 1 = 2-fold.",
+    ("markers", "min_pct"): "Fraction of the cluster's cells that must express the gene. 0.1 = 10%.",
+    ("markers", "max_padj"): "Keep genes with an adjusted p-value below this. 0.05 is usual.",
+    ("markers", "only_pos"): "Keep only genes higher in the cluster (usual for naming cell types).",
+    ("markers", "top_n"): "How many marker genes per cluster go into the tables, plots and report.",
+    ("style", "fmt"): "PNG for slides and the web; PDF or SVG for journals and Illustrator (text stays editable).",
+    ("style", "transparent"): "No white background, for putting the figure on a colored slide.",
+    ("style", "order"): "Which points are drawn last (on top). Random keeps any one group from hiding another.",
+    ("style", "edge"): "A thin line around each point; helps on dense plots.",
+    ("style", "edge_color"): "Color of the line around each point.",
+    ("style", "outline_color"): "Color of the outer ring around the cloud of cells.",
+    ("style", "palette"): "Colors for groups such as clusters or samples. Okabe-Ito is colorblind-safe.",
+    ("style", "cmap"): "Colors for numbers such as gene expression, from low to high.",
+    ("style", "na_color"): "Color for cells with no value, and for cells outside the highlighted groups.",
+    ("style", "axes"): "For UMAP/PCA plots: small corner arrows (common in papers), full axes with numbers, a frame, or nothing.",
+    ("style", "show_title"): "Show the title above the plot.",
+    ("style", "show_xlabel"): "Show the name of the horizontal axis.",
+    ("style", "show_ylabel"): "Show the name of the vertical axis.",
+    ("style", "show_xticks"): "Show the numbers or names along the horizontal axis.",
+    ("style", "show_yticks"): "Show the numbers or names along the vertical axis.",
+    ("style", "legend"): "Where group names go: a list on the right, written on the clusters, both, or none.",
+    ("style", "label_outline"): "A white edge around names written on the plot, so they stay readable over points.",
+    ("style", "show_counts"): "Adds the number of cells after each name in the legend, e.g. 'B cells (342)'.",
+}
+
 PLOT_KINDS = [
     # key, label, needs (obs/genes/...), step after which it is available
     dict(key="embedding", label="UMAP / PCA / embedding", needs=["basis", "color"], after="reduce"),
@@ -277,6 +334,11 @@ PLOT_KINDS = [
     dict(key="composition", label="Cell-type composition per sample", needs=["groupby", "split"], after="cluster"),
 ]
 PLOT = {p["key"]: p for p in PLOT_KINDS}
+for _st in STEPS:   # fill in the notes above
+    for _f in _st["fields"]:
+        _f["help"] = _f.get("help") or _NOTES.get((_st["key"], _f["key"]))
+for _f in STYLE_FIELDS:
+    _f["help"] = _f.get("help") or _NOTES.get(("style", _f["key"]))
 
 # "top_n" option per figure: (label, default)
 TOP_N = {"top_genes": ("Number of genes", 20), "hvg": ("Genes to name on the plot", 15), "pca_loadings": ("Genes per side", 10)}

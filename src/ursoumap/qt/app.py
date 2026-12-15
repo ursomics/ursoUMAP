@@ -132,6 +132,10 @@ def card(title=None, desc=None):
     return box, v
 
 
+RUN_NOTE = ("Run: only this step, with the settings above. Run this and all later steps: this step, then every step after it "
+            "(use it after changing a setting here, so the later results match).")
+
+
 def primary(text):
     b = QPushButton(text); b.setObjectName("primary"); return b
 
@@ -867,17 +871,19 @@ class Main(QMainWindow):
         b = primary(f"▶  Run {s['title']}".replace("&", "&&")); b.clicked.connect(lambda: self.run_step(s["key"])); row.addWidget(b)
         if s["key"] != "data":
             b2 = QPushButton("Run this and all later steps"); b2.clicked.connect(lambda: self.run_from(s["key"])); row.addWidget(b2)
+            b2.setToolTip(RUN_NOTE)
         else:
             b2 = QPushButton("Open earlier output folder…"); b2.setToolTip("Continue an earlier analysis: pick its output folder (it has a project.json)")
             b2.clicked.connect(self.open_project); row.addWidget(b2)
         row.addStretch(1)
+        run_note = dim(RUN_NOTE) if s["key"] != "data" else None
         if s["key"] == "data":   # Data: file details and the cell metadata come before the Run button
             self._file_info(cv); v.addWidget(c)
             if p.meta_target() is not None:
                 self._meta_card(v)
             v.addLayout(row)
         else:
-            cv.addLayout(row); v.addWidget(c)
+            cv.addLayout(row); cv.addWidget(run_note); v.addWidget(c)
         d = p.done.get(s["key"])
         c, cv = card("Result" + ("  (out of date: an earlier step was re-run)" if d and d.get("stale") else ""), S.SECTION_HELP["result"])
         if not d or p.adata is None:
