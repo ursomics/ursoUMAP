@@ -786,10 +786,14 @@ class Main(QMainWindow):
         else:
             b2 = QPushButton("Open earlier output folder…"); b2.setToolTip("Continue an earlier analysis: pick its output folder (it has a project.json)")
             b2.clicked.connect(self.open_project); row.addWidget(b2)
-        row.addStretch(1); cv.addLayout(row)
-        if s["key"] == "data":
-            self._file_info(cv)
-        v.addWidget(c)
+        row.addStretch(1)
+        if s["key"] == "data":   # Data: file details and the cell metadata come before the Run button
+            self._file_info(cv); v.addWidget(c)
+            if p.meta_target() is not None:
+                self._meta_card(v)
+            v.addLayout(row)
+        else:
+            cv.addLayout(row); v.addWidget(c)
         d = p.done.get(s["key"])
         c, cv = card("Result" + ("  (out of date: an earlier step was re-run)" if d and d.get("stale") else ""), S.SECTION_HELP["result"])
         if not d or p.adata is None:
@@ -821,8 +825,6 @@ class Main(QMainWindow):
         v.addWidget(c)
         if s["key"] == "markers" and p.adata is not None:
             self._labels_card(v)
-        if s["key"] == "data" and p.meta_target() is not None:
-            self._meta_card(v)
 
     # ------------------------------------------------------------ file details before Run (step 1)
     def inspect_file(self, vals):
@@ -880,7 +882,11 @@ class Main(QMainWindow):
             ex = (f"{sr.min():.3g} … {sr.max():.3g}" if num else ", ".join(map(str, list(dict.fromkeys(sr.astype(str)))[:6])))
             for j, val in enumerate((str(col), "number" if num else f"{n:,}", ex)):
                 tw.setItem(i, j, QTableWidgetItem(val))
-        tw.setMinimumHeight(min(360, 40 + 30 * len(obs.columns))); cv.addWidget(tw)
+        tw.resizeRowsToContents(); rh = tw.verticalHeader().defaultSectionSize()
+        tw.setFixedHeight(min(320, tw.horizontalHeader().sizeHint().height() + rh * max(1, len(obs.columns)) + 6))
+        bar = QHBoxLayout(); cv.addLayout(bar); cv.addWidget(tw)
+        cv.addWidget(dim("Select a column in the table to rename it, change its values or delete it."))
+        bar2 = QHBoxLayout(); cv.addLayout(bar2)
 
         def sel():
             r = tw.currentRow()
@@ -953,26 +959,83 @@ class Main(QMainWindow):
             if d.exec() == QDialog.Accepted:
                 self._meta_edit(dict(kind="barcode", column=nm.text().strip(), sep=sp.text(), part=pt.currentText()))
 
-        def from_column():
-            cols = [o["name"] for o in p.obs_columns() if o["categorical"]]
-            src, ok = QInputDialog.getItem(self, "New column from another column", "Map the values of", cols, 0, False)
-            if ok and src:
-                values(src, "condition")
-
         def imp():
             f, _ = QFileDialog.getOpenFileName(self, "Import cell metadata", str(Path.home()), "Tables (*.csv *.tsv *.txt)")
             if f:
                 self._meta_edit(dict(kind="import", table=f))
 
-        row = QHBoxLayout()
+        def per_sample():
+            cols = [o["name"] for o in p.obs_columns() if o["categorical"]]
+            if not cols:
+                QMessageBox.information(self, "Cell metadata", "There is no column to group by yet. Add one from the barcode or import a table first."); return
+            d = QDialog(self); d.setWindowTitle("Add information per sample"); d.resize(760, 560); dl = QVBoxLayout(d)
+            dl.addWidget(dim("One row per sample (or per value of the column you pick). Type the new columns' names, then fill in a value for each row: "
+                             "for example condition, age, sex. Paste a column from Excel with Cmd/Ctrl+V. Empty cells keep their current value."))
+            fl = QFormLayout(); src = QComboBox(); src.addItems(cols)
+            sk = p.params["data"].get("sample_key")
+            if sk in cols:
+                src.setCurrentText(sk)
+            names = QLineEdit("condition"); names.setPlaceholderText("condition, age, sex")
+            fl.addRow("One row per value of", src); fl.addRow("New columns (comma separated)", names); dl.addLayout(fl)
+            t = QTableWidget(); t.verticalHeader().hide(); dl.addWidget(t, 1)
+            state = {}
+
+            def cur_names():
+                return [x.strip() for x in names.text().split(",") if x.strip()]
+
+            def keep():   # remember what was typed before rebuilding
+                for i in range(t.rowCount()):
+                    for j in range(2, t.columnCount()):
+                        it = t.item(i, j)
+                        if it is not None:
+                            state[(t.item(i, 0).text(), t.horizontalHeaderItem(j).text())] = it.text()
+
+            def build():
+                keep(); nm = cur_names(); rows = p.meta_table(src.currentText(), nm)
+                t.setColumnCount(2 + len(nm)); t.setHorizontalHeaderLabels([src.currentText(), "Cells"] + nm); t.setRowCount(len(rows))
+                for i, r in enumerate(rows):
+                    for j, val in enumerate([r["name"], f"{r['n']:,}"] + [state.get((r["name"], c), r["cols"].get(c, "")) for c in nm]):
+                        it = QTableWidgetItem(val)
+                        if j < 2:
+                            it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                        t.setItem(i, j, it)
+                t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+            src.currentTextChanged.connect(lambda _: (state.clear(), build())); names.editingFinished.connect(build); build()
+
+            def paste(e, orig=t.keyPressEvent):
+                if e.matches(QKeySequence.Paste):
+                    r0, c0 = max(0, t.currentRow()), max(2, t.currentColumn())
+                    for a, line in enumerate(QGuiApplication.clipboard().text().splitlines()):
+                        for b_, val in enumerate(line.split("\t")):
+                            if r0 + a < t.rowCount() and c0 + b_ < t.columnCount():
+                                t.item(r0 + a, c0 + b_).setText(val.strip())
+                    return
+                orig(e)
+            t.keyPressEvent = paste
+            bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel); bb.button(QDialogButtonBox.Ok).setText("Add to the cells")
+            bb.accepted.connect(d.accept); bb.rejected.connect(d.reject); dl.addWidget(bb)
+            if d.exec() != QDialog.Accepted:
+                return
+            build(); ok = 0
+            for j in range(2, t.columnCount()):
+                col = t.horizontalHeaderItem(j).text()
+                m = {t.item(i, 0).text(): t.item(i, j).text().strip() for i in range(t.rowCount()) if t.item(i, j).text().strip()}
+                if m:
+                    try:
+                        with LOCK:
+                            p.meta_edit(dict(kind="map", source=src.currentText(), column=col, map=m)); ok += 1
+                    except Exception as e:
+                        QMessageBox.warning(self, "Cell metadata", f"{col}: {e}")
+            self.status.showMessage(f"{ok} column(s) added or updated.", 8000); self.go(self.cur)
+
+        for txt, fn, tip, pri in (("＋  Add info per sample…", per_sample, "A small table, one row per sample: type condition, age, sex …", True),
+                                  ("＋  From barcode…", from_barcode, "e.g. AAACCTG-1 → 1", False),
+                                  ("＋  Import table (CSV/TSV)…", imp, "Rows keyed by cell barcode or by an existing column such as sample", False)):
+            b = primary(txt) if pri else QPushButton(txt); b.setToolTip(tip); b.clicked.connect(fn); bar.addWidget(b)
+        bar.addStretch(1)
         for txt, fn in (("Rename…", rename), ("Edit values…", values), ("Delete", delete)):
-            b = QPushButton(txt); b.clicked.connect(lambda _=False, f_=fn: f_()); row.addWidget(b)
-        row.addStretch(1); row.addWidget(QLabel("New column:"))
-        for txt, fn, tip in (("From barcode…", from_barcode, "e.g. AAACCTG-1 → 1"),
-                             ("From a column…", from_column, "e.g. sample → condition"),
-                             ("Import CSV/TSV…", imp, "Rows keyed by cell barcode or by an existing column such as sample")):
-            b = QPushButton(txt); b.setToolTip(tip); b.clicked.connect(fn); row.addWidget(b)
-        cv.addLayout(row)
+            b = QPushButton(txt); b.clicked.connect(lambda _=False, f_=fn: f_()); bar2.addWidget(b)
+        bar2.addStretch(1)
         if p.meta_ops:
             cv.addWidget(dim(f"{len(p.meta_ops)} edit(s) saved; they are applied again whenever the data is read."))
         v.addWidget(c)

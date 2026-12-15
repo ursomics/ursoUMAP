@@ -94,7 +94,9 @@ def apply(adata, op: dict, log=print) -> str:
             raise KeyError(f"No column '{src}'")
         m = {str(a): str(b).strip() for a, b in op.get("map", {}).items() if str(b).strip()}
         s = obs[src].astype(str)
-        adata.obs[new] = _cat(s.map(m).fillna(s), order=list(m.values()))
+        # values left empty keep what they had: the old value of the column, or the source value when editing in place
+        keep = s if new == src else obs[new].astype(str) if new in obs else pd.Series("NA", index=obs.index)
+        adata.obs[new] = _cat(s.map(m).fillna(keep), order=list(m.values()))
         return f"'{new}' from '{src}': {len(m)} of {s.nunique()} values mapped"
     if k == "barcode":
         new = check_name(op["column"])

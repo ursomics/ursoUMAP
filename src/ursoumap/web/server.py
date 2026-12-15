@@ -281,6 +281,14 @@ def create_app(token: str | None = None) -> Flask:
             return err(f"No column '{col}'")
         return jsonify(column=col, values=p.meta_values(col))
 
+    @app.get("/api/meta/table")
+    def meta_table():
+        p = P(); a = p.meta_target(); src = request.args.get("source", "")
+        if a is None or src not in a.obs:
+            return err(f"No column '{src}'")
+        cols = [c.strip() for c in request.args.get("columns", "").split(",") if c.strip()]
+        return jsonify(rows=p.meta_table(src, cols))
+
     @app.get("/api/meta/barcodes")
     def meta_barcodes():
         p = P(); a = p.meta_target()

@@ -210,6 +210,7 @@ pre.log{font-size:calc(var(--fs) - 2px)}
 body.resizing{cursor:col-resize;user-select:none}
 @media (max-width:860px){.app{grid-template-columns:1fr}#sideGrip{display:none}}
 main{max-width:1200px}
+.runline{margin:-4px 0 16px}.runline .runbar{margin-top:0}
 .finfo{margin-top:14px;padding:12px 14px;border:1px solid var(--line,#e5e7eb);border-radius:10px;background:var(--bg)}
 .finfo .fi-h{font-weight:600;margin-bottom:6px}.chip.bad{color:var(--err)}
 </style>
@@ -305,14 +306,15 @@ const PREVIEWS={
 function renderStep(m,s){
   const v=PJ.params[s.key],st=PJ.status[s.key]||{},d=(PJ.done||{})[s.key];
   let h=`<div class="card"><h2>About this step</h2><div class="xhelp" style="margin-top:6px">${esc(s.intro||'')}</div></div>`;
-  h+=`<div class="card"><h2>Settings</h2>${hlp('settings')}<div class="fgrid" id="form">${s.fields.map(f=>fieldHTML(s.key,f,v[f.key])).join('')}</div>
-     <div class="runbar"><button class="btn pri" id="runStep">&#9654;&ensp;Run ${esc(s.title)}</button>
+  const runbar=`<div class="runbar"><button class="btn pri" id="runStep">&#9654;&ensp;Run ${esc(s.title)}</button>
      ${s.key!=='data'?`<button class="btn" id="runFrom" title="Run this step and every step after it">Run this and all later steps</button>`:`<button class="btn" id="openProj" title="Continue an earlier analysis: pick its output folder (it has a project.json)">Open earlier output folder…</button>`}
-     <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div>${s.key==='data'?fileInfoHTML():''}</div>`;
+     <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div>`;
+  h+=`<div class="card"><h2>Settings</h2>${hlp('settings')}<div class="fgrid" id="form">${s.fields.map(f=>fieldHTML(s.key,f,v[f.key])).join('')}</div>
+     ${s.key==='data'?fileInfoHTML():runbar}</div>`;
+  if(s.key==='data')h+=(PJ.has_obs?metaCard():'')+`<div class="runline">${runbar}</div>`;
   h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2>${hlp('result')}<div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}</div>
       <div class="prev" id="prev"></div></div>`;
   if(s.key==='markers')h+=labelsCard();
-  if(s.key==='data'&&PJ.has_obs)h+=metaCard();
   m.innerHTML=h;
   wireForm(m,s.key,s.fields);
   $('#runStep').onclick=()=>runStep(s.key,readForm(s.key,s.fields));
@@ -385,14 +387,14 @@ function fileInfoHTML(){const i=PJ.inspect;if(!i||(PJ.urso&&PJ.urso.source===i.p
     <span class="chip">${(PJ.obs||[]).length} metadata columns (below)</span></div></div>`}
 function metaCard(){const ops=PJ.meta_ops||[];
   return `<div class="card" id="metaCard"><h2>Cell metadata</h2>${hlp('metadata')}
-  <div class="tw" style="margin-top:8px;max-height:360px"><table class="lab"><tr><th>Column</th><th>Values</th><th></th></tr>${(PJ.obs||[]).map(o=>`<tr><td><b>${esc(o.name)}</b></td><td class="num">${o.categorical?o.n.toLocaleString():'number'}</td>
+  <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">
+    <button class="btn pri" id="mPer" title="A small table, one row per sample: type condition, age, sex …">＋ Add info per sample…</button>
+    <button class="btn" id="mBar" title="e.g. AAACCTG-1 → 1">＋ From barcode…</button>
+    <button class="btn" id="mImp" title="Rows keyed by cell barcode or by an existing column such as sample">＋ Import table (CSV/TSV)…</button><input type="file" id="mFile" accept=".csv,.tsv,.txt" class="hide"></div>
+  <div id="metaPanel"></div>
+  <div class="tw" style="margin-top:10px;max-height:360px"><table class="lab"><tr><th>Column</th><th>Values</th><th>Examples</th><th></th></tr>${(PJ.obs||[]).map(o=>`<tr><td><b>${esc(o.name)}</b></td><td class="num">${o.categorical?o.n.toLocaleString():'number'}</td><td class="mk">${esc((o.examples||[]).join(', '))}</td>
     <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-mren="${esc(o.name)}">Rename</button> ${o.categorical?`<button class="btn sm" data-mval="${esc(o.name)}">Edit values</button> `:''}<button class="btn sm" data-mdel="${esc(o.name)}">Delete</button></td></tr>`).join('')}</table></div>
-  <div class="row" style="margin-top:10px;align-items:center"><span class="hint">New column:</span>
-    <button class="btn" id="mBar" title="e.g. AAACCTG-1 → 1">From barcode…</button>
-    <button class="btn" id="mCol" title="e.g. sample → condition">From a column…</button>
-    <button class="btn" id="mImp" title="Rows keyed by cell barcode or by an existing column such as sample">Import CSV/TSV…</button><input type="file" id="mFile" accept=".csv,.tsv,.txt" class="hide">
-    ${ops.length?`<span class="hint">${ops.length} edit(s) saved; they are applied again whenever the data is read.</span>`:''}</div>
-  <div id="metaPanel"></div></div>`}
+  ${ops.length?`<p class="hint">${ops.length} edit(s) saved; they are applied again whenever the data is read.</p>`:''}</div>`}
 async function metaDo(op,body){try{const r=body?await (await api('/api/meta',{method:'POST',body})).json():await jpost('/api/meta',op);PJ=r.project;toast(r.message);navRender();render()}catch(e){toast(e.message,1)}}
 function wireMeta(){
   const panel=$('#metaPanel');
@@ -409,10 +411,25 @@ function wireMeta(){
     $('#mvApply').onclick=()=>metaDo({kind:'map',source:col,column:$('#mvName').value.trim(),map:Object.fromEntries($$('#mvT input').map(el=>[el.dataset.v,el.value.trim()]).filter(x=>x[1]))});
     panel.scrollIntoView({behavior:'smooth',block:'nearest'})};
   $$('[data-mval]').forEach(b=>b.onclick=()=>values(b.dataset.mval));
-  $('#mCol').onclick=()=>{const cols=(PJ.obs||[]).filter(o=>o.categorical);
-    panel.innerHTML=`<div class="card" style="margin-top:12px"><h2>New column from another column</h2><div class="grid"><label class="f">Map the values of<select id="mcSrc">${cols.map(o=>`<option ${o.name===PJ.params.data.sample_key?'selected':''}>${esc(o.name)}</option>`).join('')}</select></label>
-      <label class="f">New column<input type="text" id="mcName" value="condition"></label></div><div class="runbar"><button class="btn pri" id="mcGo">Next: type the new values</button><button class="btn" id="mcCancel">Cancel</button></div></div>`;
-    $('#mcCancel').onclick=()=>panel.innerHTML='';$('#mcGo').onclick=()=>values($('#mcSrc').value,$('#mcName').value.trim())};
+  $('#mPer').onclick=()=>{const cols=(PJ.obs||[]).filter(o=>o.categorical);if(!cols.length){toast('There is no column to group by yet. Add one from the barcode or import a table first.',1);return}
+    const typed={};
+    panel.innerHTML=`<div class="card" style="margin-top:12px"><h2>Add information per sample</h2><p class="d">One row per sample (or per value of the column you pick). Type the new columns' names, then fill in a value for each row, for example condition, age, sex. You can paste a block from Excel. Empty cells keep their current value.</p>
+      <div class="grid"><label class="f">One row per value of<select id="mpSrc">${cols.map(o=>`<option ${o.name===PJ.params.data.sample_key?'selected':''}>${esc(o.name)}</option>`).join('')}</select></label>
+      <label class="f">New columns (comma separated)<input type="text" id="mpNames" value="condition" placeholder="condition, age, sex"></label></div>
+      <div class="tw" style="margin-top:10px;max-height:420px"><table class="lab" id="mpT"></table></div>
+      <div class="runbar"><button class="btn pri" id="mpGo">Add to the cells</button><button class="btn" id="mpCancel">Cancel</button></div></div>`;
+    const names=()=>$('#mpNames').value.split(',').map(x=>x.trim()).filter(Boolean);
+    const keep=()=>$$('#mpT input').forEach(el=>typed[el.dataset.r+'\u0001'+el.dataset.c]=el.value);
+    const build=async()=>{keep();const src=$('#mpSrc').value,nm=names();let r;try{r=await jget('/api/meta/table?source='+encodeURIComponent(src)+'&columns='+encodeURIComponent(nm.join(',')))}catch(e){toast(e.message,1);return}
+      $('#mpT').innerHTML=`<tr><th>${esc(src)}</th><th>Cells</th>${nm.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>`+r.rows.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td class="num">${x.n.toLocaleString()}</td>${nm.map(c=>{const k=x.name+'\u0001'+c;return `<td><input type="text" data-r="${esc(x.name)}" data-c="${esc(c)}" value="${esc(k in typed?typed[k]:(x.cols[c]||''))}"></td>`}).join('')}</tr>`).join('');
+      const all=$$('#mpT input'),nc=nm.length;all.forEach((el,i)=>el.addEventListener('paste',e=>{const t=(e.clipboardData||window.clipboardData).getData('text');if(!/[\t\n]/.test(t))return;e.preventDefault();
+        const r0=Math.floor(i/nc),c0=i%nc;t.replace(/\r?\n$/,'').split(/\r?\n/).forEach((line,a)=>line.split('\t').forEach((v,b)=>{const el2=all[(r0+a)*nc+c0+b];if(el2&&c0+b<nc)el2.value=v.trim()}))}))};
+    $('#mpSrc').onchange=()=>{for(const k in typed)delete typed[k];build()};$('#mpNames').onchange=build;build();
+    $('#mpCancel').onclick=()=>panel.innerHTML='';
+    $('#mpGo').onclick=async()=>{keep();const src=$('#mpSrc').value;let n=0;
+      for(const c of names()){const map={};$$('#mpT input').filter(el=>el.dataset.c===c&&el.value.trim()).forEach(el=>map[el.dataset.r]=el.value.trim());if(!Object.keys(map).length)continue;
+        try{const r=await jpost('/api/meta',{kind:'map',source:src,column:c,map});PJ=r.project;n++}catch(e){toast(c+': '+e.message,1)}}
+      toast(`${n} column(s) added or updated.`);navRender();render()}};
   $('#mBar').onclick=async()=>{const ex=(await jget('/api/meta/barcodes')).barcodes;
     panel.innerHTML=`<div class="card" style="margin-top:12px"><h2>New column from the cell barcode</h2><p class="d">Barcodes look like: <code>${ex.map(esc).join('</code>, <code>')}</code></p>
       <div class="grid"><label class="f">New column<input type="text" id="mbName" value="sample"></label><label class="f">Split at<input type="text" id="mbSep" value="-"></label>

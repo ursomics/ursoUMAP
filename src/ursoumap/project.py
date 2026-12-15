@@ -188,7 +188,8 @@ class Project:
         for c in a.obs.columns:
             s = a.obs[c]
             cat = str(s.dtype) in ("category", "object", "bool") or (s.dtype.kind in "iu" and s.nunique() <= 60)
-            out.append(dict(name=c, categorical=bool(cat), n=int(s.nunique()) if cat else None))
+            ex = list(map(str, dict.fromkeys(s.astype(str))))[:6] if cat else [f"{s.min():.3g} … {s.max():.3g}"] if s.dtype.kind in "fiu" else []
+            out.append(dict(name=c, categorical=bool(cat), n=int(s.nunique()) if cat else None, examples=ex))
         return out
 
     def categories(self, col):
@@ -331,6 +332,19 @@ class Project:
             self._save_current()
         self.save(); self.log(msg)
         return msg
+
+    def meta_table(self, source, columns):
+        """One row per value of `source` (e.g. each sample) with the current value of each of `columns`
+        when it is the same for all of that value's cells (for the 'info per sample' table)."""
+        obs = self.meta_target().obs; g = obs[source].astype(str); rows = []
+        for v in sorted(g.unique(), key=_natkey)[:500]:
+            idx = g == v; r = dict(name=v, n=int(idx.sum()), cols={})
+            for c in columns:
+                if c in obs and c != source:
+                    u = obs.loc[idx, c].astype(str).unique()
+                    r["cols"][c] = u[0] if len(u) == 1 else ""
+            rows.append(r)
+        return rows
 
     def meta_values(self, col):
         """Values of one column with their cell counts (for the 'edit values' table)."""
