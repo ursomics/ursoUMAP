@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QSplitterHandle, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
-    QButtonGroup, QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton)
+    QButtonGroup, QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton, QDialog, QDialogButtonBox, QFormLayout)
 
 from .. import schema as S, __version__
 from ..project import Project, make_branch, write_back, LOCK
@@ -224,14 +224,14 @@ class NavDelegate(QStyledItemDelegate):
 class Form(QWidget):
     changed = Signal()
 
-    def __init__(self, fields, values, obs_cols=lambda: [], ncols=3, pick_parent=None):
-        super().__init__(); self.fields = fields; self.w = {}; self.rows = {}
-        g = QGridLayout(self); g.setContentsMargins(0, 0, 0, 0); g.setHorizontalSpacing(18); g.setVerticalSpacing(10)
-        r = c = 0
+    def __init__(self, fields, values, obs_cols=lambda: [], ncols=None, pick_parent=None):
+        """ncols=None: as many columns as fit (like the web UI's grid), re-flowed when the window is resized."""
+        super().__init__(); self.fields = fields; self.w = {}; self.rows = {}; self.spans = {}; self.vis = {}; self.fixed_cols = ncols; self._cols = 0
+        g = QGridLayout(self); g.setContentsMargins(0, 0, 0, 0); g.setHorizontalSpacing(18); g.setVerticalSpacing(10); self.grid = g
         for f in fields:
             if f["type"] == "colormap":
                 continue
-            box = QWidget(); v = QVBoxLayout(box); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(3)
+            box = QWidget(self); v = QVBoxLayout(box); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(3)
             val = values.get(f["key"], f["default"])
             t = f["type"]
             if t == "bool":
@@ -280,16 +280,39 @@ class Form(QWidget):
             if f.get("help"):
                 hl_ = dim(f["help"]); scaled(hl_, 0.85); v.addWidget(hl_)
             v.addStretch(1)
-            span = ncols if t in ("file", "dir", "choice_multi") else 1
-            if c + span > ncols:
+            self.spans[f["key"]] = "full" if t in ("file", "dir", "choice_multi") else 1
+            self.w[f["key"]] = w; self.rows[f["key"]] = box
+        self.changed.connect(self._when); self._when()
+
+    def _ncols(self):
+        if self.fixed_cols:
+            return self.fixed_cols
+        colw = int(self.fontMetrics().averageCharWidth() * 18)   # ~ the web UI's 230 px minimum column
+        return max(1, min(4, (self.width() + 18) // max(1, colw + 18)))
+
+    def _relayout(self, force=False):
+        n = self._ncols()
+        if n == self._cols and not force:
+            return
+        g = self.grid
+        for box in self.rows.values():
+            g.removeWidget(box)
+        r = c = 0
+        for key, box in self.rows.items():
+            if not self.vis.get(key, True):
+                continue
+            span = n if self.spans[key] == "full" else 1
+            if c + span > n:
                 r += 1; c = 0
             g.addWidget(box, r, c, 1, span); c += span
-            if c >= ncols:
+            if c >= n:
                 r += 1; c = 0
-            self.w[f["key"]] = w; self.rows[f["key"]] = box
-        for i in range(ncols):
-            g.setColumnStretch(i, 1)
-        self.changed.connect(self._when); self._when()
+        for i in range(max(n, self._cols)):
+            g.setColumnStretch(i, 1 if i < n else 0)
+        self._cols = n
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e); self._relayout()
 
     def _paint(self, b):
         c = b.property("color"); b.setText(c); b.setStyleSheet(f"QPushButton{{background:{c};color:{'#000' if QColor(c).lightness() > 128 else '#fff'};}}")
@@ -338,7 +361,8 @@ class Form(QWidget):
         for f in self.fields:
             if f.get("when") and f["key"] in self.rows:
                 ok = all((any(x in want for x in vals.get(k)) if isinstance(vals.get(k), list) else vals.get(k) in want) for k, want in f["when"].items())
-                self.rows[f["key"]].setVisible(ok)
+                self.vis[f["key"]] = ok; self.rows[f["key"]].setVisible(ok)
+        self._relayout(force=True)   # hidden fields leave no gap
 
 
 # --------------------------------------------------------------------------------------------- main window
@@ -792,6 +816,126 @@ class Main(QMainWindow):
         v.addWidget(c)
         if s["key"] == "markers" and p.adata is not None:
             self._labels_card(v)
+        if s["key"] == "data" and p.adata is not None:
+            self._meta_card(v)
+
+    # ------------------------------------------------------------ cell metadata (step 1)
+    def _meta_edit(self, op):
+        try:
+            with LOCK:
+                msg = self.p.meta_edit(op)
+        except Exception as e:
+            QMessageBox.warning(self, "Cell metadata", str(e)); return False
+        self.status.showMessage(msg, 10000); self.go(self.cur); return True
+
+    def _meta_card(self, v):
+        p = self.p; obs = p.adata.obs
+        c, cv = card("Cell metadata", S.SECTION_HELP["metadata"])
+        tw = QTableWidget(); tw.setColumnCount(3); tw.setHorizontalHeaderLabels(["Column", "Values", "Examples"]); tw.verticalHeader().hide()
+        tw.setSelectionBehavior(QAbstractItemView.SelectRows); tw.setSelectionMode(QAbstractItemView.SingleSelection); tw.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        tw.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch); tw.setRowCount(len(obs.columns))
+        for i, col in enumerate(obs.columns):
+            sr = obs[col]; n = sr.nunique()
+            num = sr.dtype.kind in "fiu" and n > 60
+            ex = (f"{sr.min():.3g} … {sr.max():.3g}" if num else ", ".join(map(str, list(dict.fromkeys(sr.astype(str)))[:6])))
+            for j, val in enumerate((str(col), "number" if num else f"{n:,}", ex)):
+                tw.setItem(i, j, QTableWidgetItem(val))
+        tw.setMinimumHeight(min(360, 40 + 30 * len(obs.columns))); cv.addWidget(tw)
+
+        def sel():
+            r = tw.currentRow()
+            if r < 0:
+                QMessageBox.information(self, "Cell metadata", "Select a column in the table first."); return None
+            return tw.item(r, 0).text()
+
+        def rename():
+            col = sel()
+            if col:
+                new, ok = QInputDialog.getText(self, "Rename column", f"New name for '{col}'", text=col)
+                if ok and new.strip() and new.strip() != col:
+                    self._meta_edit(dict(kind="rename", old=col, new=new.strip()))
+
+        def delete():
+            col = sel()
+            if col and QMessageBox.question(self, "Delete column", f"Delete the column '{col}'?") == QMessageBox.Yes:
+                self._meta_edit(dict(kind="delete", column=col))
+
+        def values(col=None, new_name=None):
+            col = col or sel()
+            if not col:
+                return
+            vals = p.meta_values(col)
+            d = QDialog(self); d.setWindowTitle(f"Values of '{col}'"); d.resize(560, 560); dl = QVBoxLayout(d)
+            dl.addWidget(dim("Type a new value next to each value you want to change (paste a column from Excel with Cmd/Ctrl+V). "
+                             "Values left empty stay as they are."))
+            fr = QHBoxLayout(); fr.addWidget(QLabel("Save as column")); nm = QLineEdit(new_name or col); fr.addWidget(nm, 1); dl.addLayout(fr)
+            t = QTableWidget(len(vals), 3); t.setHorizontalHeaderLabels(["Value", "Cells", "New value"]); t.verticalHeader().hide()
+            t.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+            for i, x in enumerate(vals):
+                for j, val in enumerate((x["name"], f"{x['n']:,}", "")):
+                    it = QTableWidgetItem(val)
+                    if j != 2:
+                        it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                    t.setItem(i, j, it)
+
+            def paste(e, orig=t.keyPressEvent):
+                if e.matches(QKeySequence.Paste):
+                    r0 = max(0, t.currentRow())
+                    for k, l in enumerate(QGuiApplication.clipboard().text().splitlines()):
+                        if r0 + k < t.rowCount():
+                            t.item(r0 + k, 2).setText(l.split("\t")[-1].strip())
+                    return
+                orig(e)
+            t.keyPressEvent = paste; dl.addWidget(t, 1)
+            bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel); bb.accepted.connect(d.accept); bb.rejected.connect(d.reject); dl.addWidget(bb)
+            if d.exec() == QDialog.Accepted:
+                m = {t.item(i, 0).text(): t.item(i, 2).text().strip() for i in range(t.rowCount()) if t.item(i, 2).text().strip()}
+                self._meta_edit(dict(kind="map", source=col, column=nm.text().strip(), map=m))
+
+        def from_barcode():
+            d = QDialog(self); d.setWindowTitle("New column from the cell barcode"); dl = QVBoxLayout(d)
+            ex = [str(x) for x in p.adata.obs_names[:3]]
+            dl.addWidget(dim("Barcodes look like: " + ", ".join(ex)))
+            fl = QFormLayout(); nm = QLineEdit("sample"); sp = QLineEdit("-"); pt = QComboBox(); pt.setEditable(True); pt.addItems(["last", "first", "2", "3", "4"])
+            fl.addRow("New column", nm); fl.addRow("Split at", sp); fl.addRow("Take part", pt); dl.addLayout(fl)
+            pv = dim(""); dl.addWidget(pv)
+
+            def show():
+                from .. import meta as M
+                try:
+                    pv.setText("Gives: " + ", ".join(M.barcode_part(ex, sp.text(), pt.currentText())))
+                except Exception as e:
+                    pv.setText(str(e))
+            for w_ in (sp.textChanged, pt.currentTextChanged):
+                w_.connect(show)
+            show()
+            bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel); bb.accepted.connect(d.accept); bb.rejected.connect(d.reject); dl.addWidget(bb)
+            if d.exec() == QDialog.Accepted:
+                self._meta_edit(dict(kind="barcode", column=nm.text().strip(), sep=sp.text(), part=pt.currentText()))
+
+        def from_column():
+            cols = [o["name"] for o in p.obs_columns() if o["categorical"]]
+            src, ok = QInputDialog.getItem(self, "New column from another column", "Map the values of", cols, 0, False)
+            if ok and src:
+                values(src, "condition")
+
+        def imp():
+            f, _ = QFileDialog.getOpenFileName(self, "Import cell metadata", str(Path.home()), "Tables (*.csv *.tsv *.txt)")
+            if f:
+                self._meta_edit(dict(kind="import", table=f))
+
+        row = QHBoxLayout()
+        for txt, fn in (("Rename…", rename), ("Edit values…", values), ("Delete", delete)):
+            b = QPushButton(txt); b.clicked.connect(lambda _=False, f_=fn: f_()); row.addWidget(b)
+        row.addStretch(1); row.addWidget(QLabel("New column:"))
+        for txt, fn, tip in (("From barcode…", from_barcode, "e.g. AAACCTG-1 → 1"),
+                             ("From a column…", from_column, "e.g. sample → condition"),
+                             ("Import CSV/TSV…", imp, "Rows keyed by cell barcode or by an existing column such as sample")):
+            b = QPushButton(txt); b.setToolTip(tip); b.clicked.connect(fn); row.addWidget(b)
+        cv.addLayout(row)
+        if p.meta_ops:
+            cv.addWidget(dim(f"{len(p.meta_ops)} edit(s) saved; they are applied again whenever the data is read."))
+        v.addWidget(c)
 
     def _resolve(self, a):
         sk = self.p.params["data"].get("sample_key"); gb = self.p.params["markers"].get("groupby") or "leiden"

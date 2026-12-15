@@ -59,7 +59,7 @@ def create_app(token: str | None = None) -> Flask:
     # ------------------------------------------------------------------ state
     def project_state(p: Project):
         a = p.adata
-        return dict(params=p.params, status=p.status(), done=_clean(p.done), figures=p.figures, labels=p.labels, style=p.style,
+        return dict(params=p.params, status=p.status(), done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, style=p.style,
                     outdir=str(p.outdir), name=p.name, branch=p.branch, branches=(st.root.branches if st.root else []),
                     has_data=a is not None, n_cells=int(a.n_obs) if a is not None else 0, n_genes=int(a.n_vars) if a is not None else 0,
                     obs=p.obs_columns(), bases=p.bases(), layers=list(a.layers) if a is not None else [],
@@ -252,6 +252,41 @@ def create_app(token: str | None = None) -> Flask:
             del p.adata.obs[col]
         p._save_current(); p.save()
         return jsonify(project_state(p))
+
+    # ------------------------------------------------------------------ cell metadata edits (rename, delete, new column, import)
+    @app.post("/api/meta")
+    def meta_edit():
+        """JSON op (see meta.py), or a multipart upload 'file' for kind=import."""
+        p = P(); tmp = None
+        try:
+            if request.files.get("file"):
+                fobj = request.files["file"]
+                tmp = Path(tempfile.mkdtemp()) / Path(fobj.filename).name; fobj.save(tmp)
+                op = dict(kind="import", table=str(tmp))
+            else:
+                op = request.get_json() or {}
+            with LOCK:
+                msg = p.meta_edit(op)
+        except Exception as e:
+            return err(e)
+        finally:
+            if tmp:
+                shutil.rmtree(tmp.parent, ignore_errors=True)
+        return jsonify(message=msg, project=project_state(p))
+
+    @app.get("/api/meta/values")
+    def meta_values():
+        p = P(); col = request.args.get("column", "")
+        if p.adata is None or col not in p.adata.obs:
+            return err(f"No column '{col}'")
+        return jsonify(column=col, values=p.meta_values(col))
+
+    @app.get("/api/meta/barcodes")
+    def meta_barcodes():
+        p = P()
+        if p.adata is None:
+            return err("Open a data file first.")
+        return jsonify(barcodes=[str(x) for x in p.adata.obs_names[:5]])
 
     # ------------------------------------------------------------------ plots
     @app.post("/api/plot/preview")

@@ -310,6 +310,7 @@ function renderStep(m,s){
   h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2>${hlp('result')}<div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}</div>
       <div class="prev" id="prev"></div></div>`;
   if(s.key==='markers')h+=labelsCard();
+  if(s.key==='data'&&PJ.has_data)h+=metaCard();
   m.innerHTML=h;
   wireForm(m,s.key,s.fields);
   $('#runStep').onclick=()=>runStep(s.key,readForm(s.key,s.fields));
@@ -318,6 +319,7 @@ function renderStep(m,s){
   if(s.key==='data')wireProject();
   if(d&&PJ.has_data){previews(s.key);extraResult(s.key,d)}
   if(s.key==='markers')wireLabels();
+  if(s.key==='data'&&PJ.has_data)wireMeta();
 }
 function resultHTML(k,d){
   let h=`<div class="res"><span class="chip ok">${esc(d.summary||'')}</span><span class="chip">${(d.n_cells||0).toLocaleString()} cells</span><span class="chip">${(d.n_genes||0).toLocaleString()} genes</span><span class="chip">${d.time??''} s · ${esc(d.at||'')}</span></div>`;
@@ -367,6 +369,50 @@ async function follow(id,onDone){JOB=id;let n=0;$('#logDock').classList.remove('
     $$('button.pri').forEach(b=>b.disabled=false);JOB=null;if(j.status==='failed')toast(j.error,1);await refresh();onDone&&onDone(j)};tick()}
 async function refresh(){PJ=await jget('/api/project');navRender();render()}
 
+/* ------------------------------------------------------------------ cell metadata (step 1) */
+function metaCard(){const ops=PJ.meta_ops||[];
+  return `<div class="card" id="metaCard"><h2>Cell metadata</h2>${hlp('metadata')}
+  <div class="tw" style="margin-top:8px;max-height:360px"><table class="lab"><tr><th>Column</th><th>Values</th><th></th></tr>${(PJ.obs||[]).map(o=>`<tr><td><b>${esc(o.name)}</b></td><td class="num">${o.categorical?o.n.toLocaleString():'number'}</td>
+    <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-mren="${esc(o.name)}">Rename</button> ${o.categorical?`<button class="btn sm" data-mval="${esc(o.name)}">Edit values</button> `:''}<button class="btn sm" data-mdel="${esc(o.name)}">Delete</button></td></tr>`).join('')}</table></div>
+  <div class="row" style="margin-top:10px;align-items:center"><span class="hint">New column:</span>
+    <button class="btn" id="mBar" title="e.g. AAACCTG-1 → 1">From barcode…</button>
+    <button class="btn" id="mCol" title="e.g. sample → condition">From a column…</button>
+    <button class="btn" id="mImp" title="Rows keyed by cell barcode or by an existing column such as sample">Import CSV/TSV…</button><input type="file" id="mFile" accept=".csv,.tsv,.txt" class="hide">
+    ${ops.length?`<span class="hint">${ops.length} edit(s) saved; they are applied again whenever the data is read.</span>`:''}</div>
+  <div id="metaPanel"></div></div>`}
+async function metaDo(op,body){try{const r=body?await (await api('/api/meta',{method:'POST',body})).json():await jpost('/api/meta',op);PJ=r.project;toast(r.message);navRender();render()}catch(e){toast(e.message,1)}}
+function wireMeta(){
+  const panel=$('#metaPanel');
+  $$('[data-mren]').forEach(b=>b.onclick=()=>{const old=b.dataset.mren,n=prompt(`New name for '${old}'`,old);if(n&&n.trim()&&n.trim()!==old)metaDo({kind:'rename',old,new:n.trim()})});
+  $$('[data-mdel]').forEach(b=>b.onclick=()=>{if(confirm(`Delete the column '${b.dataset.mdel}'?`))metaDo({kind:'delete',column:b.dataset.mdel})});
+  const values=async(col,name)=>{let r;try{r=await jget('/api/meta/values?column='+encodeURIComponent(col))}catch(e){toast(e.message,1);return}
+    panel.innerHTML=`<div class="card" style="margin-top:12px"><h2>Values of ${esc(col)}</h2><p class="d">Type a new value next to each value you want to change (you can paste a column from Excel). Values left empty stay as they are.</p>
+      <div class="grid"><label class="f">Save as column<input type="text" id="mvName" value="${esc(name||col)}"></label></div>
+      <div class="tw" style="margin-top:10px;max-height:420px"><table class="lab" id="mvT"><tr><th>Value</th><th>Cells</th><th>New value</th></tr>${r.values.map(v=>`<tr><td><b>${esc(v.name)}</b></td><td class="num">${v.n.toLocaleString()}</td><td><input type="text" data-v="${esc(v.name)}" placeholder="${esc(v.name)}"></td></tr>`).join('')}</table></div>
+      <div class="runbar"><button class="btn pri" id="mvApply">Apply</button><button class="btn" id="mvCancel">Cancel</button></div></div>`;
+    $$('#mvT input').forEach((el,i,all)=>el.addEventListener('paste',e=>{const t=(e.clipboardData||window.clipboardData).getData('text');if(!t.includes('\n'))return;e.preventDefault();
+      t.split(/\r?\n/).map(l=>l.split('\t').pop().trim()).forEach((l,j)=>{if(all[i+j])all[i+j].value=l})}));
+    $('#mvCancel').onclick=()=>panel.innerHTML='';
+    $('#mvApply').onclick=()=>metaDo({kind:'map',source:col,column:$('#mvName').value.trim(),map:Object.fromEntries($$('#mvT input').map(el=>[el.dataset.v,el.value.trim()]).filter(x=>x[1]))});
+    panel.scrollIntoView({behavior:'smooth',block:'nearest'})};
+  $$('[data-mval]').forEach(b=>b.onclick=()=>values(b.dataset.mval));
+  $('#mCol').onclick=()=>{const cols=(PJ.obs||[]).filter(o=>o.categorical);
+    panel.innerHTML=`<div class="card" style="margin-top:12px"><h2>New column from another column</h2><div class="grid"><label class="f">Map the values of<select id="mcSrc">${cols.map(o=>`<option ${o.name===PJ.params.data.sample_key?'selected':''}>${esc(o.name)}</option>`).join('')}</select></label>
+      <label class="f">New column<input type="text" id="mcName" value="condition"></label></div><div class="runbar"><button class="btn pri" id="mcGo">Next: type the new values</button><button class="btn" id="mcCancel">Cancel</button></div></div>`;
+    $('#mcCancel').onclick=()=>panel.innerHTML='';$('#mcGo').onclick=()=>values($('#mcSrc').value,$('#mcName').value.trim())};
+  $('#mBar').onclick=async()=>{const ex=(await jget('/api/meta/barcodes')).barcodes;
+    panel.innerHTML=`<div class="card" style="margin-top:12px"><h2>New column from the cell barcode</h2><p class="d">Barcodes look like: <code>${ex.map(esc).join('</code>, <code>')}</code></p>
+      <div class="grid"><label class="f">New column<input type="text" id="mbName" value="sample"></label><label class="f">Split at<input type="text" id="mbSep" value="-"></label>
+      <label class="f">Take part<input type="text" id="mbPart" value="last" list="mbParts"><datalist id="mbParts"><option>last</option><option>first</option><option>2</option><option>3</option></datalist></label></div>
+      <p class="hint" id="mbPrev"></p><div class="runbar"><button class="btn pri" id="mbGo">Add column</button><button class="btn" id="mbCancel">Cancel</button></div></div>`;
+    const prev=()=>{const sep=$('#mbSep').value,pt=$('#mbPart').value.trim();if(!sep){$('#mbPrev').textContent='Give the separator.';return}
+      $('#mbPrev').textContent='Gives: '+ex.map(b=>{const x=b.split(sep);return pt==='first'?x[0]:pt==='last'?x[x.length-1]:(x[(+pt)-1]??'')}).join(', ')};
+    $('#mbSep').oninput=prev;$('#mbPart').oninput=prev;prev();
+    $('#mbCancel').onclick=()=>panel.innerHTML='';
+    $('#mbGo').onclick=()=>metaDo({kind:'barcode',column:$('#mbName').value.trim(),sep:$('#mbSep').value,part:$('#mbPart').value.trim()})};
+  $('#mImp').onclick=()=>$('#mFile').click();
+  $('#mFile').onchange=()=>{const fd=new FormData();fd.append('file',$('#mFile').files[0]);metaDo(null,fd)};
+}
 /* ------------------------------------------------------------------ markers + labels (step 9) */
 async function loadMarkers(){const gb=PJ.params.markers.groupby||'leiden';const r=await jget('/api/markers?groupby='+encodeURIComponent(gb));const box=$('#mkBox');if(!box||!r.columns.length)return;
   const rows=[];const n=Math.max(...r.columns.map(c=>r.top[c].length));for(let i=0;i<n;i++){const o={'#':i+1};r.columns.forEach(c=>o[c]=r.top[c][i]||'');rows.push(o)}

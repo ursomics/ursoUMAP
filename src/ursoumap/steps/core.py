@@ -39,6 +39,9 @@ def run_data(p, _adata, prm):
     if not prm.get("path"):
         raise ValueError("Choose an .h5ad or .rds file.")
     adata = read_input(prm["path"], prm.get("counts_layer", "auto"), log=p.log, outdir=p.outdir)
+    if p.meta_ops:
+        p.log(f"Re-applying {len(p.meta_ops)} cell metadata edit(s)")
+        p._replay(adata)
     sk = prm.get("sample_key")
     if not sk:
         for c in ("sample", "sample_id", "orig.ident", "batch", "library_id", "donor"):

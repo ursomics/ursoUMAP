@@ -300,6 +300,9 @@ def _coerce(t, v, default):
 
 # One-line "what is this for" note under each section heading (desktop and web show the same text).
 SECTION_HELP = {
+    "metadata": "The per-cell columns (sample, condition, batch ...). Rename or delete a column, change its values, or make a new one: "
+                "from part of the cell barcode (e.g. 'AAAC...-1' gives '1'), by mapping the values of a column (sample to condition), "
+                "or from a CSV/TSV keyed by cell barcode or by a column such as sample. Edits are saved and re-applied when the data is read again.",
     "settings": "Options for this step. The defaults suit most datasets, and the note under each option says what it changes. "
                 "Press Run when you are ready; you can change them and run the step again at any time.",
     "result": "What this step found, with numbers and preview plots. Check them before going on; if something looks wrong, "

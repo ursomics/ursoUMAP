@@ -5,7 +5,7 @@ Everything is saved in <outdir>/project.json, so a project can be reopened in th
 checkpoint in <outdir>/checkpoints/) so you can re-run any step with new settings.
 """
 from __future__ import annotations
-import copy, json, re, threading, time, traceback
+import copy, json, re, shutil, threading, time, traceback
 from pathlib import Path
 
 import anndata as ad
@@ -31,6 +31,7 @@ class Project:
         self.figures: list = []         # dicts: id, kind, title, caption, files{png,pdf}, args, style
         self.labels: dict = {}          # column -> {groupby, map{cluster: label}}
         self.branches: list = []        # names of sub-projects in branches/
+        self.meta_ops: list = []        # cell-metadata edits (see meta.py), replayed whenever data is loaded
         self.parent = parent            # path of the parent project's folder (for branches)
         self.branch = branch            # this branch's name
         self.style = copy.deepcopy(S.STYLE_DEFAULTS)
@@ -62,7 +63,7 @@ class Project:
 
     # ------------------------------------------------------------------ save / load
     def to_dict(self):
-        return dict(ursoumap=__version__, params=self.params, done=self.done, figures=self.figures, labels=self.labels,
+        return dict(ursoumap=__version__, params=self.params, done=self.done, figures=self.figures, labels=self.labels, meta_ops=self.meta_ops,
                     branches=self.branches, parent=self.parent, branch=self.branch, style=self.style)
 
     def save(self):
@@ -82,6 +83,7 @@ class Project:
             p.params[s].update(d.get("params", {}).get(s, {}))
         p.params["data"]["outdir"] = str(path.parent.resolve())
         p.done = d.get("done", {}); p.figures = d.get("figures", []); p.labels = d.get("labels", {})
+        p.meta_ops = d.get("meta_ops", [])
         p.branches = d.get("branches", []); p.parent = d.get("parent"); p.branch = d.get("branch")
         p.style = S.coerce_style(d.get("style", {}))
         if log:
@@ -120,11 +122,11 @@ class Project:
         if self.last_done() == prev and self.adata is not None:
             return self.adata.copy()
         if prev in self._mem:
-            return self._mem[prev].copy()
+            return self._replay(self._mem[prev].copy())
         ck = self.checkpoint(prev)
         if ck.exists():
             self.log(f"Starting from the checkpoint of '{S.STEP[prev]['title']}'")
-            return ad.read_h5ad(ck)
+            return self._replay(ad.read_h5ad(ck))
         if self.adata is not None:
             self.log("No checkpoint of the earlier step was saved, so the current data is used.")
             return self.adata.copy()
@@ -273,6 +275,41 @@ class Project:
         if miss:
             self.log(f"{len(miss)} cluster ids in the file are not in '{gb}': {', '.join(miss[:10])}")
         return self.set_labels(column, gb, {k: v for k, v in m.items() if k in known})
+
+    # ------------------------------------------------------------------ cell metadata edits
+    def _replay(self, adata):
+        from . import meta as M
+        M.replay(adata, self.meta_ops, self.log)
+        return adata
+
+    def meta_edit(self, op: dict) -> str:
+        """Apply one metadata edit (meta.py) to the current data, remember it and save."""
+        from . import meta as M
+        if self.adata is None:
+            raise RuntimeError("Open a data file first (step 1).")
+        op = {k: v for k, v in dict(op).items() if v not in (None, "")}
+        msg = M.apply(self.adata, op, self.log)
+        if op["kind"] == "import":   # keep a copy, so the edit still works if the original table moves
+            src = Path(op["table"]).expanduser()
+            n = sum(o["kind"] == "import" for o in self.meta_ops) + 1
+            dst = self.path("tables", f"metadata_import_{n}{src.suffix.lower() or '.csv'}")
+            if src.resolve() != dst.resolve():
+                shutil.copyfile(src, dst)
+            op["table"] = str(dst)
+        if op["kind"] in ("rename", "delete"):   # settings that name the column follow it
+            old = op.get("old") or op.get("column"); new = op.get("new", "")
+            for step in self.params.values():
+                for k, v in step.items():
+                    if v == old and (k.endswith("_key") or k == "groupby"):
+                        step[k] = new
+        self.meta_ops.append(op)
+        self._save_current(); self.save(); self.log(msg)
+        return msg
+
+    def meta_values(self, col):
+        """Values of one column with their cell counts (for the 'edit values' table)."""
+        s = self.adata.obs[col].astype(str); n = s.value_counts()
+        return [dict(name=v, n=int(n[v])) for v in sorted(n.index, key=_natkey)[:500]]
 
     def _save_current(self):
         last = self.last_done()
