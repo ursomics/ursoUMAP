@@ -10,7 +10,7 @@ from pathlib import Path
 warnings.filterwarnings("ignore", category=FutureWarning)
 from PySide6.QtCore import Qt, QEvent, QObject, QSettings, QSize, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QPainter, QFontMetrics, QFont, QFontDatabase, QIcon, QKeySequence, QPalette, QPixmap, QGuiApplication, QDesktopServices
-from PySide6.QtCore import QUrl, QRect, QRectF
+from PySide6.QtCore import QPoint, QUrl, QRect, QRectF
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
@@ -458,7 +458,7 @@ class Main(QMainWindow):
         cp = QLabel("© 2026 Ursus (@ursomics)"); cp.setStyleSheet("color:gray"); scaled(cp, 0.85); sv.addSpacing(4); sv.addWidget(cp)
         ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
         ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); self.side_scroll = ssc; ssc.setMinimumWidth(220)
-        self.stack = QStackedWidget()
+        self.stack = QStackedWidget(); self.stack.installEventFilter(self)
         # drag the line between the left menu and the page to change the menu width (remembered)
         self.split = GripSplitter(Qt.Horizontal); self.split.setObjectName("mainsplit"); self.split.setChildrenCollapsible(False); self.split.setHandleWidth(12)
         self.split.addWidget(ssc); self.split.addWidget(self.stack); self.split.setStretchFactor(0, 0); self.split.setStretchFactor(1, 1)
@@ -668,7 +668,25 @@ class Main(QMainWindow):
             it = self.nav.item(i); it.setData(NAV_SUB, sub); it.setData(NAV_STATE, state)
         self._fit_nav(); QTimer.singleShot(0, self._fit_nav)   # again once the sidebar width has settled
 
+    def _fit_studio(self):
+        """Plot studio fills the window height exactly: each column scrolls on its own, no blank space below."""
+        sp = getattr(self, "_studio_split", None)
+        try:
+            if sp is None or not sp.isVisible():
+                return
+        except RuntimeError:   # page closed
+            self._studio_split = None; return
+        sa = sp.parentWidget()
+        while sa is not None and not isinstance(sa, QScrollArea):
+            sa = sa.parentWidget()
+        if sa is None:
+            return
+        top = sp.mapTo(sa.widget(), QPoint(0, 0)).y()
+        sp.setFixedHeight(max(520, sa.viewport().height() - top - 12))
+
     def eventFilter(self, obj, e):
+        if obj is getattr(self, "stack", None) and e.type() == QEvent.Resize:
+            QTimer.singleShot(0, self._fit_studio)
         # the step list's font or width changes after zoom/theme/resize: refit its height so no step is cut off
         if obj is getattr(self, "nav", None) and e.type() in (QEvent.FontChange, QEvent.Resize, QEvent.StyleChange):
             QTimer.singleShot(0, self._fit_nav)
@@ -1383,8 +1401,8 @@ class Main(QMainWindow):
             gl.item(i).setSizeHint(QSize(136, 118))
         gl.setToolTip(f"In {p.outdir / 'figures'}. Pick them for the report on the next page.")
         rv.addWidget(gl if p.figures else dim("None yet. Save figure adds the one above here and to the report."))
-        split.addWidget(lsc); split.addWidget(right); split.setStretchFactor(1, 1); split.setMinimumHeight(760)
-        v.addWidget(split)
+        split.addWidget(lsc); split.addWidget(right); split.setStretchFactor(1, 1); split.setMinimumHeight(520)
+        v.addWidget(split); self._studio_split = split; QTimer.singleShot(0, self._fit_studio)
         kc.currentIndexChanged.connect(lambda: (setattr(self, "studio_plot", (kc.currentData(), {})), self._arg_form(), self._draw_soon()))
         self._draw_timer = QTimer(self, singleShot=True, interval=350); self._draw_timer.timeout.connect(self._draw)
         self._arg_form(); self._draw()
