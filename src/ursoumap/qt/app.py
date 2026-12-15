@@ -22,7 +22,7 @@ from ..project import Project, make_branch, write_back, LOCK
 
 MAC, WIN = sys.platform == "darwin", sys.platform.startswith("win")
 STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
-ACCENT = "#d19a66"
+ACCENT = "#E8478B"   # logo magenta (logo palette: #FF9EC0 light, #E8478B, #9C1F55 deep)
 PAGES = S.STEPS + S.EXTRA_PAGES
 LOG_FILE = Path.home() / ".ursoumap" / "desktop.log"
 PREVIEWS = {
@@ -314,9 +314,9 @@ class Main(QMainWindow):
             #side, #sidein {{ border-right: 1px solid palette(mid); }}
             #nav {{ border: none; background: transparent; outline: 0; }}
             #nav::item {{ border-radius: 8px; padding: 4px 8px; margin: 1px 0; }}
-            #nav::item:selected {{ background: palette(highlight); color: palette(highlighted-text); }}
+            #nav::item:selected {{ background: {ACCENT}; color: #ffffff; }}
             #card {{ border: 1px solid palette(mid); border-radius: 10px; }}
-            QPushButton#primary {{ background: {ACCENT}; color: #1e1e1e; border: none; border-radius: 7px; padding: 0 {px + 6}px; min-height: {ch}px; font-weight: 600; }}
+            QPushButton#primary {{ background: {ACCENT}; color: #ffffff; border: none; border-radius: 7px; padding: 0 {px + 6}px; min-height: {ch}px; font-weight: 600; }}
             QPushButton#primary:hover {{ background: #e0ad7c; }} QPushButton#primary:disabled {{ background: #6b5a48; color: #333; }}
             QCheckBox {{ spacing: 8px; }}
             QCheckBox::indicator, QAbstractItemView::indicator {{ width: {ind}px; height: {ind}px; border: 2px solid #8a8a8a; border-radius: 5px; background: palette(base); }}
@@ -470,8 +470,10 @@ class Main(QMainWindow):
         self.busy = True; self.run_side.setEnabled(False); self.status.showMessage(f"{title}…")
         if steps:  # step-by-step bar ("2 of 7 steps"); otherwise a busy bar
             self.progress.setRange(0, steps); self.progress.setValue(0); self.progress.setFormat("%v of %m steps")
-        else:
-            self.progress.setRange(0, 0); self.progress.setFormat("")
+            self.progress.setStyleSheet(f"QProgressBar {{ border: 1px solid palette(mid); border-radius: 5px; text-align: center; }}"
+                                        f"QProgressBar::chunk {{ background: {ACCENT}; border-radius: 4px; }}")
+        else:  # native busy animation (a stylesheet would stop it)
+            self.progress.setRange(0, 0); self.progress.setFormat(""); self.progress.setStyleSheet("")
         self.progress.show()
         self.log(f"── {title}")
         self._after = after
@@ -1069,12 +1071,35 @@ def default_font_size():
     return round((sys_pt if sys_pt > 0 else 13.0) + 4, 1)   # large text by default (View → Zoom in / out to change)
 
 
+def _mac_app_name(name):
+    """Show `name` instead of "python" in the macOS menu bar (the process has no .app bundle). Must run before QApplication."""
+    if sys.platform != "darwin":
+        return
+    try:
+        import ctypes, ctypes.util
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        ctypes.cdll.LoadLibrary(ctypes.util.find_library("Foundation"))
+        objc.objc_getClass.restype = objc.sel_registerName.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        vp = ctypes.c_void_p
+        send = lambda res, *args: ctypes.cast(objc.objc_msgSend, ctypes.CFUNCTYPE(res, vp, vp, *args))
+        sel = objc.sel_registerName
+        nsstr = lambda s: send(vp, ctypes.c_char_p)(objc.objc_getClass(b"NSString"), sel(b"stringWithUTF8String:"), s.encode())
+        bundle = send(vp)(objc.objc_getClass(b"NSBundle"), sel(b"mainBundle"))
+        info = send(vp)(bundle, sel(b"infoDictionary"))
+        if info:
+            send(None, vp, vp)(info, sel(b"setObject:forKey:"), nsstr(name), nsstr("CFBundleName"))
+    except Exception:
+        pass
+
+
 def main(argv=None):
-    QApplication.setApplicationName("ursoUMAP"); QApplication.setOrganizationName("ursoSOFT")
+    _mac_app_name("ursoUMAP")
+    QApplication.setApplicationName("ursoUMAP"); QApplication.setApplicationDisplayName("ursoUMAP"); QApplication.setOrganizationName("ursoSOFT")
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
         QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication.instance() or QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
-    ic = STATIC / "logo.png"
+    ic = STATIC / "logo-1024.png"   # Dock and window icon
     if ic.exists():
         app.setWindowIcon(QIcon(str(ic)))
     s = QSettings("ursoSOFT", "ursoUMAP")

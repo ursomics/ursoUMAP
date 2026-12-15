@@ -7,7 +7,7 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <script>document.documentElement.dataset.theme=localStorage.getItem("uo-theme")||"dark";document.documentElement.dataset.fs=localStorage.getItem("um-fs")||"large"</script>
 <style>
-:root{--bg:#f6f4f0;--panel:#fff;--ink:#1f2328;--mute:#6b7280;--line:#e2ddd5;--accent:#8a5a2b;--accent-ink:#fff;--ok:#1a7f4b;--warn:#b7791f;--err:#c53030;--chip:#efe9df;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--logbg:#1e1e1e;--logink:#d4d4d4}
+:root{--bg:#f6f4f0;--panel:#fff;--ink:#1f2328;--mute:#6b7280;--line:#e2ddd5;--accent:#C42F6F;--accent-ink:#fff;--ok:#1a7f4b;--warn:#b7791f;--err:#c53030;--chip:#efe9df;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--logbg:#1e1e1e;--logink:#d4d4d4}
 
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:calc(14px * var(--k))/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
@@ -52,8 +52,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 
 /* ===== layout v2: sidebar stepper ===== */
 :root{--shadow:0 1px 2px rgba(60,40,20,.06),0 4px 14px rgba(60,40,20,.05);--r:12px}
-:root[data-theme=dark]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#d19a66;--accent-ink:#1e1e1e;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}
-@media (prefers-color-scheme:dark){:root[data-theme=system]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#d19a66;--accent-ink:#1e1e1e;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#E8478B;--accent-ink:#fff;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}
+@media (prefers-color-scheme:dark){:root[data-theme=system]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#E8478B;--accent-ink:#fff;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}}
 .theme{display:flex;background:var(--chip);border-radius:8px;padding:2px;gap:2px;margin-bottom:10px}.theme button{flex:1;border:0;background:none;color:var(--mute);font:inherit;font-size:calc(12px * var(--k));padding:4px 6px;border-radius:6px;cursor:pointer}.theme button.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
 body{font-feature-settings:"cv11","ss01"}
 .app{display:grid;grid-template-columns:262px minmax(0,1fr);min-height:100vh}
@@ -121,7 +121,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
 .runbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
 .stale{color:var(--warn)}
 table.t{width:100%;border-collapse:collapse;font-size:calc(12.5px * var(--k))}table.t th,table.t td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-table.t th{background:var(--chip);position:sticky;top:0}table.t tr.best td{background:rgba(209,154,102,.14);font-weight:600}
+table.t th{background:var(--chip);position:sticky;top:0}table.t tr.best td{background:rgba(232,71,139,.14);font-weight:600}
 table.t td.num{text-align:right;font-variant-numeric:tabular-nums}
 .tw{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 16px}
@@ -529,7 +529,7 @@ async function lasso(cv,color){const d=await jget('/api/embedding?basis=X_umap&c
   const W=cv.width,H=cv.height,pad=20;const xs=d.x,ys=d.y;const mnx=Math.min(...xs),mxx=Math.max(...xs),mny=Math.min(...ys),mxy=Math.max(...ys);
   const X=v=>pad+(v-mnx)/(mxx-mnx)*(W-2*pad),Y=v=>H-pad-(v-mny)/(mxy-mny)*(H-2*pad);let sel=new Set(),polys=[],cur=null;
   const draw=()=>{ctx.clearRect(0,0,W,H);for(let i=0;i<xs.length;i++){ctx.fillStyle=sel.size&&!sel.has(i)?'#ddd':(d.c?d.c[i]:'#888');ctx.fillRect(X(xs[i])-1,Y(ys[i])-1,2.4,2.4)}
-    ctx.strokeStyle='#d19a66';ctx.lineWidth=2;[...polys,cur].filter(Boolean).forEach(p=>{ctx.beginPath();p.forEach((q,j)=>j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.closePath();ctx.stroke()});$('#lassoN').textContent=sel.size?`${sel.size.toLocaleString()} cells selected${xs.length>=40000?' (of a 40,000-cell sample)':''}.`:''};
+    ctx.strokeStyle='#E8478B';ctx.lineWidth=2;[...polys,cur].filter(Boolean).forEach(p=>{ctx.beginPath();p.forEach((q,j)=>j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.closePath();ctx.stroke()});$('#lassoN').textContent=sel.size?`${sel.size.toLocaleString()} cells selected${xs.length>=40000?' (of a 40,000-cell sample)':''}.`:''};
   const inside=(p,x,y)=>{let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){if(((p[i][1]>y)!==(p[j][1]>y))&&(x<(p[j][0]-p[i][0])*(y-p[i][1])/(p[j][1]-p[i][1])+p[i][0]))c=!c}return c};
   const pos=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]};
   cv.onpointerdown=e=>{if(!e.shiftKey){polys=[];sel=new Set()}cur=[pos(e)];cv.setPointerCapture(e.pointerId)};
