@@ -25,14 +25,17 @@ STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
 ACCENT = "#E8478B"   # logo magenta (logo palette: #FF9EC0 light, #E8478B, #9C1F55 deep)
 PAGES = S.STEPS + S.EXTRA_PAGES
 LOG_FILE = Path.home() / ".ursoumap" / "desktop.log"
-PREVIEWS = {
-    "data": [("top_genes", {})],
-    "qc": [("qc_violin", {"stage": "before"}), ("qc_scatter", {"stage": "before"}), ("qc_violin", {"stage": "after"})],
+PREVIEWS = {   # every figure a step makes, shown in its Result (each with Save figure / Edit…)
+    "data": [("top_genes", {}), ("qc_violin", {"stage": "before", "groupby": "@sample"}), ("qc_scatter", {"stage": "before"})],
+    "qc": [("qc_violin", {"stage": "before", "groupby": "@sample"}), ("qc_scatter", {"stage": "before"}),
+           ("qc_violin", {"stage": "after", "groupby": "@sample"}), ("qc_scatter", {"stage": "after"})],
     "doublets": [("doublet_hist", {})], "normalize": [("hvg", {})],
-    "reduce": [("elbow", {}), ("embedding", {"basis": "X_pca", "color": "@sample"}), ("embedding", {"basis": "X_umap", "color": "@sample"})],
+    "reduce": [("elbow", {}), ("pca_loadings", {}), ("embedding", {"basis": "X_pca", "color": "@sample"}), ("embedding", {"basis": "X_umap", "color": "@sample"})],
     "cellcycle": [("cellcycle", {})], "integrate": [("scib", {}), ("integration", {})],
-    "cluster": [("sweep", {}), ("clustree", {}), ("embedding", {"basis": "X_umap", "color": "leiden"}), ("umap_grid", {})],
-    "markers": [("dotplot", {"groupby": "@groupby", "n_genes": 3}), ("embedding", {"basis": "X_umap", "color": "@groupby"})],
+    "cluster": [("sweep", {}), ("clustree", {}), ("embedding", {"basis": "X_umap", "color": "leiden"}), ("composition", {"groupby": "leiden", "split": "@sample"}),
+                ("umap_grid", {})],
+    "markers": [("dotplot", {"groupby": "@groupby", "n_genes": 3}), ("embedding", {"basis": "X_umap", "color": "@groupby"}),
+                ("heatmap", {"groupby": "@groupby", "n_genes": 3}), ("matrixplot", {"groupby": "@groupby", "n_genes": 3})],
 }
 
 
@@ -126,13 +129,14 @@ class ImageLabel(QLabel):
         super().__init__(); self._pm = None; self.setAlignment(Qt.AlignCenter); self.setMinimumHeight(120)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred); self.setCursor(Qt.PointingHandCursor)
     def set_png(self, data):
-        self._pm = pixmap_from_png(data); self._fit()
+        self._pm = pixmap_from_png(data); self._dpr = min(2.0, max(1.0, self.devicePixelRatioF())); self._fit()
     def resizeEvent(self, e):
         super().resizeEvent(e); self._fit()
     def _fit(self):
         if self._pm and not self._pm.isNull():
-            w = max(200, self.width() - 4); pm = self._pm.scaledToWidth(min(w, self._pm.width() * 2), Qt.SmoothTransformation)
-            self.setPixmap(pm); self.setMinimumHeight(min(pm.height(), 900))
+            r = getattr(self, "_dpr", 1.0); w = max(200, self.width() - 4)
+            pm = self._pm.scaledToWidth(int(min(w, self._pm.width() / r * 2) * r), Qt.SmoothTransformation); pm.setDevicePixelRatio(r)
+            self.setPixmap(pm); self.setMinimumHeight(min(int(pm.height() / r), 900))
     def mousePressEvent(self, e):
         if self._pm:
             d = QLabel(); d.setWindowTitle("Figure"); d.setPixmap(self._pm); d.setAlignment(Qt.AlignCenter)
@@ -633,6 +637,8 @@ class Main(QMainWindow):
         self.setWindowTitle(f"ursoUMAP — {self.p.name}" + (f"  [{self.p.outdir}]" if self.p.adata is not None else ""))
 
     def go(self, key):
+        if key == "plots" and getattr(self, "cur", None) not in (None, "plots") and not getattr(self, "_studio_rebuild", False):
+            self._studio_from_next = self.cur
         self.cur = key
         i = [p["key"] for p in PAGES].index(key)
         if self.nav.currentRow() != i:
@@ -691,6 +697,7 @@ class Main(QMainWindow):
     def render_image(self, label, kind, args, style=None, dpi=110):
         from ..plots import preview_png
         p = self.p
+        dpi = int(dpi * min(2.0, max(1.0, self.devicePixelRatioF())))   # sharp on Retina screens
 
         def t():
             try:
@@ -803,10 +810,12 @@ class Main(QMainWindow):
                                 f"{d.get('time', '')} s · {d.get('at', '')}"))
             self._result_extra(cv, s["key"], d)
             grid = QGridLayout(); grid.setSpacing(12); n = 0
-            for kind, args in PREVIEWS.get(s["key"], []):
-                args = self._resolve(args)
-                if args.get("color") and args["color"] not in p.adata.obs:
-                    args.pop("color")
+            figs = [(k_, self._fig_args(a_)) for k_, a_ in PREVIEWS.get(s["key"], [])]
+            if len(figs) > 1:
+                ab = QHBoxLayout(); ab.addWidget(dim(f"{len(figs)} figures from this step. Click a figure to see it full size.")); ab.addStretch(1)
+                sa = QPushButton(f"Save all {len(figs)} figures"); sa.setToolTip("Save every figure below to the figures folder (and the report list)")
+                sa.clicked.connect(lambda _=False, fs=figs: self.save_figs(fs)); ab.addWidget(sa); cv.addLayout(ab)
+            for kind, args in figs:
                 box, bv = card(); hdr = QHBoxLayout()
                 lbl = S.PLOT[kind]["label"] + (f" · {args['color']}" if args.get("color") else "") + (f" · {args['stage']}" if args.get("stage") else "")
                 tl_ = QLabel(f"<b>{lbl}</b>"); tl_.setWordWrap(True); hdr.addWidget(tl_, 1)
@@ -1071,6 +1080,19 @@ class Main(QMainWindow):
             cv.addWidget(dim(f"{len(p.meta_ops)} edit(s) saved; they are applied again whenever the data is read."))
         v.addWidget(c)
 
+    def _fig_args(self, a):
+        a = self._resolve(a)
+        for k in ("color", "groupby", "split"):   # a column that does not exist (yet) is left out
+            if a.get(k) and a[k] not in self.p.adata.obs:
+                a.pop(k)
+        return a
+
+    def save_figs(self, figs):
+        from ..plots import save_figure
+        p = self.p
+        self.task(f"Save {len(figs)} figures", lambda: [save_figure(p, k, a, p.style) for k, a in figs],
+                  lambda recs: (self.status.showMessage(f"Saved {len(recs)} figures to {p.outdir / 'figures'}", 8000), self.update_nav()))
+
     def _resolve(self, a):
         sk = self.p.params["data"].get("sample_key"); gb = self.p.params["markers"].get("groupby") or "leiden"
         return {k: (sk or "leiden") if v == "@sample" else gb if v == "@groupby" else v for k, v in a.items()}
@@ -1147,7 +1169,10 @@ class Main(QMainWindow):
                                self.go(self.cur) if self.cur in ("plots", "report") else None))
 
     def edit_in_studio(self, kind, args):
-        self.studio_plot = (kind, dict(args)); self.go("plots")
+        self.studio_plot = (kind, dict(args))
+        if self.cur == "plots":
+            self._studio_rebuild = True   # editing a saved figure from the gallery: keep the undo history
+        self.go("plots")
 
     def standard_figures(self):
         from ..plots import standard_figures
@@ -1244,7 +1269,13 @@ class Main(QMainWindow):
         kind, args = getattr(self, "studio_plot", (None, {}))
         if kind not in [k["key"] for k in kinds]:
             kind, args = ("embedding", {"basis": "X_umap", "color": "leiden"}) if "X_umap" in p.adata.obsm else (kinds[0]["key"], {})
+        if args.get("color") == "leiden" and "leiden" not in p.adata.obs:   # not clustered yet
+            sk = p.params["data"].get("sample_key"); args = {k: v for k, v in args.items() if k != "color"} | ({"color": sk} if sk else {})
         self.studio_plot = (kind, args)
+        if not getattr(self, "_studio_rebuild", False):   # a fresh visit: start a new undo history
+            self.studio_hist, self.studio_redo = [], []
+            self.studio_from = getattr(self, "_studio_from_next", None); self._studio_from_next = None
+        self._studio_rebuild = False
         split = QSplitter(); left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0)
         c, cv = card("Figure", S.SECTION_HELP["figure"]); kc = QComboBox()
         for k in kinds:
@@ -1261,10 +1292,27 @@ class Main(QMainWindow):
             lv.addWidget(c)
         row = QHBoxLayout(); b = QPushButton("Save as project style"); b.clicked.connect(lambda: (setattr(p, "style", S.coerce_style(self.style)), p.save(),
                                                                                                   self.status.showMessage("Saved as the project style", 5000)))
-        r = QPushButton("Reset style"); r.clicked.connect(lambda: (setattr(self, "style", copy.deepcopy(S.STYLE_DEFAULTS)), self.go("plots")))
+        r = QPushButton("Reset style"); r.setToolTip("All style settings back to the defaults (Undo brings them back)")
+        r.clicked.connect(lambda: self._studio_restore(dict(plot=copy.deepcopy(self.studio_plot), style=copy.deepcopy(S.STYLE_DEFAULTS))))
         row.addWidget(b); row.addWidget(r); lv.addLayout(row); lv.addStretch(1)
         lsc = QScrollArea(); lsc.setWidgetResizable(True); lsc.setWidget(left); lsc.setMinimumWidth(360); lsc.setFrameShape(QFrame.NoFrame); lsc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         right = QWidget(); rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0)
+        hb = QHBoxLayout(); self.undo_b = QPushButton("↶ Undo"); self.redo_b = QPushButton("↷ Redo"); self.disc_b = QPushButton("Discard changes")
+        self.undo_b.setToolTip("Undo the last change (Cmd/Ctrl+Z)"); self.redo_b.setToolTip("Redo (Cmd/Ctrl+Shift+Z)")
+        self.disc_b.setToolTip("Go back to how this figure looked when you opened Plot studio")
+        self.undo_b.clicked.connect(self._studio_undo); self.redo_b.clicked.connect(self._studio_redo); self.disc_b.clicked.connect(self._studio_discard)
+        for b_ in (self.undo_b, self.redo_b, self.disc_b):
+            hb.addWidget(b_)
+        src = getattr(self, "studio_from", None)
+        titles = {pg["key"]: pg["title"] for pg in PAGES}
+        if src and src != "plots" and src in titles:
+            bk = QPushButton(f"← Back to {titles[src]}"); bk.setToolTip("Leave without saving"); bk.clicked.connect(lambda: self.go(src)); hb.addWidget(bk)
+        hb.addStretch(1); rv.addLayout(hb)
+        if not hasattr(self, "_undo_keys"):   # Cmd/Ctrl+Z in Plot studio (a focused text box keeps its own undo)
+            from PySide6.QtGui import QShortcut
+            self._undo_keys = (QShortcut(QKeySequence.Undo, self), QShortcut(QKeySequence.Redo, self))
+            self._undo_keys[0].activated.connect(lambda: self.cur == "plots" and self._studio_undo())
+            self._undo_keys[1].activated.connect(lambda: self.cur == "plots" and self._studio_redo())
         row = QHBoxLayout(); self.fname = QLineEdit(); self.fname.setPlaceholderText("file name (optional)"); self.ftitle = QLineEdit(); self.ftitle.setPlaceholderText("slide title (optional)")
         sb = primary("Save figure"); sb.clicked.connect(lambda: self.save_fig(self.studio_plot[0], self.studio_plot[1], S.coerce_style(self.style), self.fname.text().strip(), self.ftitle.text().strip()))
         row.addWidget(self.fname, 1); row.addWidget(self.ftitle, 1); row.addWidget(sb); rv.addLayout(row)
@@ -1355,6 +1403,41 @@ class Main(QMainWindow):
         r = QPushButton("Back to palette"); r.clicked.connect(lambda: (self.style.get("colors", {}).pop(col, None), self._color_editor(), self._draw_soon()))
         box.addWidget(r, 2 + len(cats) // 3, 0)
 
+    # undo history of Plot studio: snapshots of (figure, style), one per drawn preview
+    def _studio_snap(self):
+        x = dict(plot=copy.deepcopy(self.studio_plot), style=copy.deepcopy(self.style)); h = self.studio_hist
+        if not h or json.dumps(h[-1], sort_keys=True, default=str) != json.dumps(x, sort_keys=True, default=str):
+            h.append(x)
+            if len(h) > 1:
+                self.studio_redo.clear()
+            if len(h) > 100:
+                del h[1]
+        self._studio_buttons()
+
+    def _studio_buttons(self):
+        if getattr(self, "undo_b", None) is not None:
+            try:
+                self.undo_b.setEnabled(len(self.studio_hist) > 1); self.redo_b.setEnabled(bool(self.studio_redo)); self.disc_b.setEnabled(len(self.studio_hist) > 1)
+            except RuntimeError:   # buttons of a page that was closed
+                pass
+
+    def _studio_restore(self, x):
+        self.studio_plot = copy.deepcopy(x["plot"]); self.style = copy.deepcopy(x["style"])
+        self._studio_rebuild = True; self.go("plots")
+
+    def _studio_undo(self):
+        if len(self.studio_hist) > 1:
+            self.studio_redo.append(self.studio_hist.pop()); self._studio_restore(self.studio_hist[-1])
+
+    def _studio_redo(self):
+        if self.studio_redo:
+            x = self.studio_redo.pop(); self.studio_hist.append(x); self._studio_restore(x)
+
+    def _studio_discard(self):
+        if len(self.studio_hist) > 1:
+            x = self.studio_hist[0]; self.studio_hist[:] = [x]; self.studio_redo.clear(); self._studio_restore(x)
+            self.status.showMessage("Changes discarded", 5000)
+
     def _studio_changed(self):
         for f in self.style_forms:
             self.style.update(f.values())
@@ -1364,7 +1447,7 @@ class Main(QMainWindow):
         self._draw_timer.start()
 
     def _draw(self):
-        kind, a = self.studio_plot; st = S.coerce_style(self.style)
+        kind, a = self.studio_plot; st = S.coerce_style(self.style); self._studio_snap()
         self.pmsg.setText(f"Preview at screen resolution. Saved files use {st['dpi']} DPI, {st['width']} × {st['height']} in, {' + '.join(st['fmt']).upper()}.")
         self.render_image(self.pimg, kind, a, st, dpi=110)
 

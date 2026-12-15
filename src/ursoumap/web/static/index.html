@@ -238,6 +238,7 @@ main{max-width:1200px}
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let STUDIO_FROM=null,HIST=[],REDO=[];
 let ST=null,PJ=null,CUR='data',JOB=null,STYLE=null,PLOT={kind:'embedding',args:{basis:'X_umap',color:'leiden'}},REPORT_SEL=null;
 function setFs(f){document.documentElement.dataset.fs=f;localStorage.setItem('um-fs',f);$$('#fsz button').forEach(b=>b.classList.toggle('on',b.dataset.fs===f))}
 function setTheme(t){document.documentElement.dataset.theme=t;localStorage.setItem('uo-theme',t);$$('#theme button').forEach(b=>b.classList.toggle('on',b.dataset.th===t))}
@@ -259,7 +260,7 @@ function navRender(){
   $('#branchSel').innerHTML=`<option value="">main project</option>`+br.map(b=>`<option ${PJ.branch===b?'selected':''}>${esc(b)}</option>`).join('');
 }
 function subFor(s){if(s.key==='plots')return `${(PJ.figures||[]).length} figures saved`;if(s.key==='report')return (PJ.reports||[]).length?`${PJ.reports.length} report(s)`:'PPTX, tables, objects';if(s.key==='subset')return PJ.branch?`in branch ${PJ.branch}`:`${(PJ.branches||[]).length} branches`;return s.sub}
-function go(k){CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Branch ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();window.scrollTo(0,0)}
+function go(k){if(k==='plots'&&CUR!=='plots'){STUDIO_FROM=CUR;HIST=[];REDO=[]}CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Branch ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();window.scrollTo(0,0)}
 const stepIdx=()=>Object.fromEntries(ST.steps.map((s,i)=>[s.key,i]));
 function render(){const m=$('#main');const s=ST.steps.find(x=>x.key===CUR);
   if(s)return renderStep(m,s);if(CUR==='plots')return renderStudio(m);if(CUR==='report')return renderReport(m);if(CUR==='subset')return renderSubset(m)}
@@ -292,16 +293,16 @@ function wireForm(root,stepKey,fields,onchange){
   root.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>pick($('#'+b.dataset.pick),b.dataset.kind));upd()}
 
 /* ------------------------------------------------------------------ analysis steps */
-const PREVIEWS={
-  data:[['top_genes',{}]],
-  qc:[['qc_violin',{stage:'before'}],['qc_scatter',{stage:'before'}],['qc_violin',{stage:'after'}]],
+const PREVIEWS={   // every figure a step makes (each with Save figure / Edit)
+  data:[['top_genes',{}],['qc_violin',{stage:'before',groupby:'@sample'}],['qc_scatter',{stage:'before'}]],
+  qc:[['qc_violin',{stage:'before',groupby:'@sample'}],['qc_scatter',{stage:'before'}],['qc_violin',{stage:'after',groupby:'@sample'}],['qc_scatter',{stage:'after'}]],
   doublets:[['doublet_hist',{}]],
   normalize:[['hvg',{}]],
-  reduce:[['elbow',{}],['embedding',{basis:'X_pca',color:'@sample'}],['embedding',{basis:'X_umap',color:'@sample'}],['pca_loadings',{}]],
+  reduce:[['elbow',{}],['pca_loadings',{}],['embedding',{basis:'X_pca',color:'@sample'}],['embedding',{basis:'X_umap',color:'@sample'}]],
   cellcycle:[['cellcycle',{}]],
   integrate:[['scib',{},'wide'],['integration',{},'wide']],
-  cluster:[['sweep',{}],['clustree',{}],['embedding',{basis:'X_umap',color:'leiden'}],['umap_grid',{},'wide']],
-  markers:[['dotplot',{groupby:'@groupby',n_genes:3},'wide'],['embedding',{basis:'X_umap',color:'@groupby'}]],
+  cluster:[['sweep',{}],['clustree',{}],['embedding',{basis:'X_umap',color:'leiden'}],['composition',{groupby:'leiden',split:'@sample'}],['umap_grid',{},'wide']],
+  markers:[['dotplot',{groupby:'@groupby',n_genes:3},'wide'],['embedding',{basis:'X_umap',color:'@groupby'}],['heatmap',{groupby:'@groupby',n_genes:3}],['matrixplot',{groupby:'@groupby',n_genes:3}]],
 };
 function renderStep(m,s){
   const v=PJ.params[s.key],st=PJ.status[s.key]||{},d=(PJ.done||{})[s.key];
@@ -343,15 +344,20 @@ function extraResult(k,d){
   if(k==='markers')loadMarkers();
 }
 function resolveArgs(a){const o={};const sk=PJ.params.data.sample_key;for(const[k,v]of Object.entries(a)){if(v==='@sample')o[k]=sk||'leiden';else if(v==='@groupby')o[k]=PJ.params.markers.groupby||'leiden';else o[k]=v}return o}
-function previews(k){const box=$('#prev');if(!box)return;box.innerHTML='';(PREVIEWS[k]||[]).forEach(([kind,a,wide])=>{const args=resolveArgs(a);
-  if(args.color&&!(PJ.obs||[]).some(c=>c.name===args.color))delete args.color;box.appendChild(pvCard(kind,args,wide))})}
+function previews(k){const box=$('#prev');if(!box)return;box.innerHTML='';
+  const figs=(PREVIEWS[k]||[]).map(([kind,a,wide])=>{const args=resolveArgs(a);['color','groupby','split'].forEach(x=>{if(args[x]&&!(PJ.obs||[]).some(c=>c.name===args[x]))delete args[x]});return [kind,args,wide]});
+  if(figs.length>1){const bar=document.createElement('div');bar.className='row';bar.style.cssText='grid-column:1/-1;align-items:center';
+    bar.innerHTML=`<span class="hint" style="flex:1">${figs.length} figures from this step. Click a figure to see it full size.</span><button class="btn sm" id="saveAll">Save all ${figs.length} figures</button>`;box.appendChild(bar);
+    bar.querySelector('#saveAll').onclick=async()=>{let n=0;for(const [kind,args] of figs){try{await jpost('/api/plot/save',{kind,args});n++}catch(e){toast(e.message,1)}}toast(`Saved ${n} figures to figures/`);await refresh()}}
+  figs.forEach(([kind,args,wide])=>box.appendChild(pvCard(kind,args,wide)))}
 function pvCard(kind,args,wide){const d=document.createElement('div');d.className='pv'+(wide?' wide':'');
   const lab=(ST.plot_kinds.find(p=>p.key===kind)||{}).label||kind;
   d.innerHTML=`<div class="pt"><span>${esc(lab)}${args.color?' · '+esc(args.color):''}${args.stage?' · '+args.stage:''}</span><button class="btn sm" data-a="save">Save figure</button><button class="btn sm" data-a="edit">Edit in Plot studio</button></div><div class="msg"><span class="spin"></span> drawing…</div>`;
   preview(kind,args,null,140).then(url=>{d.querySelector('.msg').outerHTML=`<img src="${url}">`;d.querySelector('img').onclick=()=>zoom(url)}).catch(e=>{d.querySelector('.msg').textContent=e.message});
   d.querySelector('[data-a=save]').onclick=async()=>{try{await jpost('/api/plot/save',{kind,args});toast('Saved to figures/');await refresh()}catch(e){toast(e.message,1)}};
   d.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind,args:{...args}};go('plots')};return d}
-async function preview(kind,args,style,dpi){const r=await api('/api/plot/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,args,style,dpi})});return URL.createObjectURL(await r.blob())}
+async function preview(kind,args,style,dpi){dpi=Math.round((dpi||110)*Math.min(2,Math.max(1,window.devicePixelRatio||1)));   // sharp on Retina screens
+  const r=await api('/api/plot/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,args,style,dpi})});return URL.createObjectURL(await r.blob())}
 function zoom(url){const z=document.createElement('div');z.className='zoom';z.innerHTML=`<img src="${url}">`;z.onclick=()=>z.remove();document.body.appendChild(z)}
 
 /* project card on step 1 */
@@ -492,12 +498,17 @@ function renderStudio(m){
   STYLE=STYLE||JSON.parse(JSON.stringify(PJ.style));
   const kinds=ST.plot_kinds.filter(k=>{const s=PJ.status[k.after];return k.after==='data'||(s&&s.done)});
   if(!kinds.some(k=>k.key===PLOT.kind))PLOT={kind:kinds[0].key,args:{}};
+  if(PLOT.args.color==='leiden'&&!(PJ.obs||[]).some(c=>c.name==='leiden')){const sk=PJ.params.data.sample_key;if(sk)PLOT.args.color=sk;else delete PLOT.args.color}   // not clustered yet
   const groups=[...new Set(ST.style_fields.map(f=>f.group))];
   m.innerHTML=`<div class="studio"><div class="ctl">
    <details class="grp" open><summary>Figure</summary><div>${hlp('figure')}<label class="f">Plot type<select id="pk">${kinds.map(k=>`<option value="${k.key}" ${k.key===PLOT.kind?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><div id="pargs" class="fgrid" style="grid-template-columns:1fr;margin-top:8px"></div></div></details>
    ${groups.map(g=>`<details class="grp" ${g==='Output'||g==='Points'?'open':''}><summary>${g}</summary><div>${hlp(g)}<div class="fgrid">${ST.style_fields.filter(f=>f.group===g&&f.type!=='colormap').map(f=>fieldHTML('st',f,STYLE[f.key])).join('')}</div>${g==='Colors'?'<div id="grpColors"></div>':''}</div></details>`).join('')}
    <div class="row"><button class="btn sm" id="stDefault" title="Use these settings for every new figure in this project">Save as project style</button><button class="btn sm" id="stReset">Reset style</button></div>
-  </div><div><div class="stage"><div class="row"><input type="text" id="fname" placeholder="file name (optional)" style="flex:1;margin:0"><input type="text" id="ftitle" placeholder="slide title (optional)" style="flex:1;margin:0"><button class="btn pri" id="fsave">Save figure</button></div>
+  </div><div><div class="row" style="margin-bottom:10px;gap:8px">
+     <button class="btn sm" id="stUndo" title="Undo the last change (Cmd/Ctrl+Z)">↶ Undo</button><button class="btn sm" id="stRedo" title="Redo (Cmd/Ctrl+Shift+Z)">↷ Redo</button>
+     <button class="btn sm" id="stDiscard" title="Go back to how this figure looked when you opened Plot studio">Discard changes</button>
+     ${STUDIO_FROM&&STUDIO_FROM!=='plots'&&PAGES().some(p=>p.key===STUDIO_FROM)?`<button class="btn sm" id="stBack" title="Leave without saving">← Back to ${esc(PAGES().find(p=>p.key===STUDIO_FROM).title)}</button>`:''}</div>
+   <div class="stage"><div class="row"><input type="text" id="fname" placeholder="file name (optional)" style="flex:1;margin:0"><input type="text" id="ftitle" placeholder="slide title (optional)" style="flex:1;margin:0"><button class="btn pri" id="fsave">Save figure</button></div>
    <div class="hint" id="pmsg"></div><img id="pimg" alt=""></div>
    <div class="card" style="margin-top:16px"><h2>Saved figures</h2><p class="d">In <code>${esc(PJ.outdir)}/figures</code>. Pick them for the report on the next page.</p><div class="gal" id="sgal"></div></div></div></div>`;
   const draw=debounce(drawPlot,350);
@@ -507,7 +518,16 @@ function renderStudio(m){
   $('#stDefault').onclick=async()=>{await jpost('/api/style',{style:STYLE});PJ.style=JSON.parse(JSON.stringify(STYLE));toast('Saved as the project style')};
   $('#stReset').onclick=()=>{STYLE=Object.fromEntries(ST.style_fields.map(f=>[f.key,JSON.parse(JSON.stringify(f.default))]));renderStudio(m)};
   $('#fsave').onclick=async()=>{try{const r=await jpost('/api/plot/save',{kind:PLOT.kind,args:PLOT.args,style:STYLE,name:$('#fname').value.trim(),title:$('#ftitle').value.trim()});PJ.figures=r.figures;toast('Saved: '+Object.values(r.figure.files).map(f=>f.split('/').pop()).join(', '));gallery($('#sgal'),false);navRender()}catch(e){toast(e.message,1)}};
-  gallery($('#sgal'),false);drawPlot()}
+  const restore=x=>{PLOT=JSON.parse(JSON.stringify(x.plot));STYLE=JSON.parse(JSON.stringify(x.style));renderStudio(m)};
+  $('#stUndo').onclick=()=>{if(HIST.length<2){toast('Nothing to undo');return}REDO.push(HIST.pop());restore(HIST[HIST.length-1])};
+  $('#stRedo').onclick=()=>{if(!REDO.length){toast('Nothing to redo');return}const x=REDO.pop();HIST.push(x);restore(x)};
+  $('#stDiscard').onclick=()=>{if(HIST.length<2){toast('No changes yet');return}const x=HIST[0];HIST=[x];REDO=[];restore(x);toast('Changes discarded')};
+  if($('#stBack'))$('#stBack').onclick=()=>go(STUDIO_FROM);
+  studioButtons();gallery($('#sgal'),false);drawPlot()}
+function studioButtons(){if(!$('#stUndo'))return;$('#stUndo').disabled=HIST.length<2;$('#stRedo').disabled=!REDO.length;$('#stDiscard').disabled=HIST.length<2}
+function snapStudio(){const x={plot:JSON.parse(JSON.stringify(PLOT)),style:JSON.parse(JSON.stringify(STYLE))};const top=HIST[HIST.length-1];
+  if(!top||JSON.stringify(top)!==JSON.stringify(x)){HIST.push(x);if(HIST.length>1)REDO=[];if(HIST.length>100)HIST.splice(1,1)}studioButtons()}
+document.addEventListener('keydown',e=>{if(CUR!=='plots'||!(e.metaKey||e.ctrlKey)||e.key.toLowerCase()!=='z'||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;e.preventDefault();$(e.shiftKey?'#stRedo':'#stUndo')?.click()});
 function argForm(){const k=ST.plot_kinds.find(x=>x.key===PLOT.kind);const a=PLOT.args;let h='';const sk=PJ.params.data.sample_key;
   for(const n of k.needs){
     if(n==='basis')h+=`<label class="f">${ARG_FIELDS.basis}<select data-arg="basis">${(PJ.bases||[]).map(b=>`<option ${b===(a.basis||'X_umap')?'selected':''}>${b}</option>`).join('')}</select></label>`;
@@ -534,7 +554,7 @@ async function groupColors(){const box=$('#grpColors');if(!box)return;const col=
   box.innerHTML=`<label class="f" style="margin-top:8px">Colors per group in “${esc(col)}”</label><div class="colors">${cats.slice(0,150).map(g=>`<label><input type="color" data-g="${esc(g.name)}" value="${own[g.name]||cur[g.name]||'#999999'}"><span title="${esc(g.name)}">${esc(g.name)}</span></label>`).join('')}</div><button class="btn sm" id="clrReset" style="margin-top:6px">Back to palette</button>`;
   $$('#grpColors input[type=color]').forEach(el=>el.addEventListener('change',()=>{STYLE.colors=STYLE.colors||{};STYLE.colors[col]=STYLE.colors[col]||{};STYLE.colors[col][el.dataset.g]=el.value;drawPlot()}));
   $('#clrReset').onclick=()=>{if(STYLE.colors)delete STYLE.colors[col];groupColors();drawPlot()}}
-let drawSeq=0;async function drawPlot(){if(!$('#pmsg'))return;const me=++drawSeq;$('#pmsg').innerHTML='<span class="spin"></span> drawing…';
+let drawSeq=0;async function drawPlot(){if(!$('#pmsg'))return;snapStudio();const me=++drawSeq;$('#pmsg').innerHTML='<span class="spin"></span> drawing…';
   try{const url=await preview(PLOT.kind,PLOT.args,STYLE,110);if(me!==drawSeq||!$('#pimg'))return;$('#pimg').src=url;$('#pimg').onclick=()=>zoom(url);$('#pmsg').textContent=`Preview at screen resolution. Saved files use ${STYLE.dpi} DPI, ${STYLE.width} × ${STYLE.height} in, ${(STYLE.fmt||[]).join(' + ').toUpperCase()}.`}catch(e){if(me===drawSeq&&$('#pmsg')){$('#pmsg').textContent=e.message;$('#pimg').removeAttribute('src')}}}
 function debounce(f,ms){let t;return (...a)=>{clearTimeout(t);t=setTimeout(()=>f(...a),ms)}}
 
