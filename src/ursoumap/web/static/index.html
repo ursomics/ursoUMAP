@@ -7,7 +7,7 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <script>document.documentElement.dataset.theme=localStorage.getItem("uo-theme")||"dark";document.documentElement.dataset.fs=localStorage.getItem("um-fs")||"large"</script>
 <style>
-:root{--bg:#f6f4f0;--panel:#fff;--ink:#1f2328;--mute:#6b7280;--line:#e2ddd5;--accent:#C42F6F;--accent-ink:#fff;--ok:#1a7f4b;--warn:#b7791f;--err:#c53030;--chip:#efe9df;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--logbg:#1e1e1e;--logink:#d4d4d4}
+:root{--bg:#f6f4f0;--panel:#fff;--ink:#1f2328;--mute:#4b5563;--line:#e2ddd5;--accent:#C42F6F;--accent-ink:#fff;--ok:#1a7f4b;--warn:#b7791f;--err:#c53030;--chip:#efe9df;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--logbg:#1e1e1e;--logink:#d4d4d4}
 
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:calc(14px * var(--k))/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
@@ -15,7 +15,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:calc(14px * var(--k))/1
 .chip.ok{color:var(--ok)}.chip.bad{color:var(--err)}
 section{display:none}section.on{display:block}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
-.card h2{margin:0 0 4px;font-size:calc(16px * var(--k))}.card p.d{margin:0 0 12px;color:var(--mute)}
+.card h2{margin:0 0 4px;font-size:calc(16px * var(--k))}.why{margin:0 0 12px;color:var(--mute);line-height:1.45}details.grp .why{margin:2px 0 10px}.card p.d{margin:0 0 12px;color:var(--mute)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
 label.f{display:block;font-weight:600;font-size:calc(13px * var(--k))}
 label.f small{display:block;font-weight:400;color:var(--mute);margin-top:2px}
@@ -52,8 +52,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 
 /* ===== layout v2: sidebar stepper ===== */
 :root{--shadow:0 1px 2px rgba(60,40,20,.06),0 4px 14px rgba(60,40,20,.05);--r:12px}
-:root[data-theme=dark]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#E8478B;--accent-ink:#fff;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}
-@media (prefers-color-scheme:dark){:root[data-theme=system]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#E8478B;--accent-ink:#fff;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#b8b8b8;--line:#3c3c3c;--accent:#E8478B;--accent-ink:#fff;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}
+@media (prefers-color-scheme:dark){:root[data-theme=system]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#b8b8b8;--line:#3c3c3c;--accent:#E8478B;--accent-ink:#fff;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}}
 .theme{display:flex;background:var(--chip);border-radius:8px;padding:2px;gap:2px;margin-bottom:10px}.theme button{flex:1;border:0;background:none;color:var(--mute);font:inherit;font-size:calc(12px * var(--k));padding:4px 6px;border-radius:6px;cursor:pointer}.theme button.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
 body{font-feature-settings:"cv11","ss01"}
 .app{display:grid;grid-template-columns:262px minmax(0,1fr);min-height:100vh}
@@ -202,7 +202,11 @@ table.t{font-size:calc(var(--fs) - 1.5px)}table.t th,table.t td{padding:7px 9px}
 .chip,.badge,.res .chip{font-size:calc(var(--fs) - 2px)}
 pre.log{font-size:calc(var(--fs) - 2px)}
 .app{grid-template-columns:var(--side,290px) minmax(0,1fr)}
-#sideGrip{position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;z-index:5}#sideGrip:hover,#sideGrip.drag{background:var(--accent);opacity:.7}
+/* menu-width handle: a thin line on the menu edge with a grip in the middle; 12px wide to grab */
+#sideGrip{position:fixed;top:0;bottom:0;left:calc(var(--side,290px) - 6px);width:12px;cursor:col-resize;z-index:20}
+#sideGrip::before{content:"";position:absolute;top:0;bottom:0;left:5px;width:2px;background:var(--line)}
+#sideGrip::after{content:"";position:absolute;top:50%;left:3px;width:6px;height:44px;margin-top:-22px;border-radius:3px;background:var(--mute);opacity:.55}
+#sideGrip:hover::before,#sideGrip.drag::before{background:var(--accent)}#sideGrip:hover::after,#sideGrip.drag::after{background:var(--accent);opacity:1}
 body.resizing{cursor:col-resize;user-select:none}
 @media (max-width:860px){.app{grid-template-columns:1fr}#sideGrip{display:none}}
 main{max-width:1200px}
@@ -210,8 +214,8 @@ main{max-width:1200px}
 </head>
 <body>
 <div class="app">
+<div id="sideGrip" title="Drag to change the menu width (double-click to reset)"></div>
 <aside class="side">
-  <div id="sideGrip" title="Drag to change the menu width (double-click to reset)"></div>
   <div class="brand"><img class="logo" src="/logo.png" alt="ursoUMAP logo"><div><b>urso<span>UMAP</span></b><small>.h5ad / .rds &rarr; clusters &amp; report</small></div></div>
   <div class="branchbox hide" id="branchBox">Branch<select id="branchSel"></select></div>
   <div id="nav"></div>
@@ -300,11 +304,11 @@ function renderStep(m,s){
   const v=PJ.params[s.key],st=PJ.status[s.key]||{},d=(PJ.done||{})[s.key];
   let h=`<div class="card"><h2>About this step</h2><div class="xhelp" style="margin-top:6px">${esc(s.intro||'')}</div></div>`;
   if(s.key==='data')h+=projectCard();
-  h+=`<div class="card"><h2>Settings</h2><div class="fgrid" id="form">${s.fields.map(f=>fieldHTML(s.key,f,v[f.key])).join('')}</div>
+  h+=`<div class="card"><h2>Settings</h2>${hlp('settings')}<div class="fgrid" id="form">${s.fields.map(f=>fieldHTML(s.key,f,v[f.key])).join('')}</div>
      <div class="runbar"><button class="btn pri" id="runStep">&#9654;&ensp;Run ${esc(s.title)}</button>
      ${s.key!=='data'?`<button class="btn" id="runFrom" title="Run this step and every step after it">Run this and all later steps</button>`:''}
      <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div></div>`;
-  h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2><div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}</div>
+  h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2>${hlp('result')}<div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}</div>
       <div class="prev" id="prev"></div></div>`;
   if(s.key==='markers')h+=labelsCard();
   m.innerHTML=h;
@@ -346,7 +350,8 @@ async function preview(kind,args,style,dpi){const r=await api('/api/plot/preview
 function zoom(url){const z=document.createElement('div');z.className='zoom';z.innerHTML=`<img src="${url}">`;z.onclick=()=>z.remove();document.body.appendChild(z)}
 
 /* project card on step 1 */
-function projectCard(){return `<div class="card"><h2>Project</h2><p class="d">Output folder: <code>${esc(PJ.outdir)}</code>${PJ.has_data?` · ${PJ.n_cells.toLocaleString()} cells × ${PJ.n_genes.toLocaleString()} genes loaded`:''}</p>
+function hlp(k){const t=(ST.section_help||{})[k];return t?`<p class="why">${esc(t)}</p>`:''}
+function projectCard(){return `<div class="card"><h2>Project</h2>${hlp('project')}<p class="d">Output folder: <code>${esc(PJ.outdir)}</code>${PJ.has_data?` · ${PJ.n_cells.toLocaleString()} cells × ${PJ.n_genes.toLocaleString()} genes loaded`:''}</p>
   <div class="row"><button class="btn" id="openProj" title="Open an earlier ursoUMAP project folder (it has a project.json)">Open project folder…</button><button class="btn" id="newProj">New project</button></div></div>`}
 function wireProject(){
   $('#openProj').onclick=()=>pick(null,'folder',async p=>{try{PJ=await jpost('/api/project/open',{path:p});toast('Opened '+PJ.name);go('data')}catch(e){toast(e.message,1)}});
@@ -410,8 +415,8 @@ function renderStudio(m){
   if(!kinds.some(k=>k.key===PLOT.kind))PLOT={kind:kinds[0].key,args:{}};
   const groups=[...new Set(ST.style_fields.map(f=>f.group))];
   m.innerHTML=`<div class="studio"><div class="ctl">
-   <details class="grp" open><summary>Figure</summary><div><label class="f">Plot type<select id="pk">${kinds.map(k=>`<option value="${k.key}" ${k.key===PLOT.kind?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><div id="pargs" class="fgrid" style="grid-template-columns:1fr;margin-top:8px"></div></div></details>
-   ${groups.map(g=>`<details class="grp" ${g==='Output'||g==='Points'?'open':''}><summary>${g}</summary><div><div class="fgrid">${ST.style_fields.filter(f=>f.group===g&&f.type!=='colormap').map(f=>fieldHTML('st',f,STYLE[f.key])).join('')}</div>${g==='Colors'?'<div id="grpColors"></div>':''}</div></details>`).join('')}
+   <details class="grp" open><summary>Figure</summary><div>${hlp('figure')}<label class="f">Plot type<select id="pk">${kinds.map(k=>`<option value="${k.key}" ${k.key===PLOT.kind?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><div id="pargs" class="fgrid" style="grid-template-columns:1fr;margin-top:8px"></div></div></details>
+   ${groups.map(g=>`<details class="grp" ${g==='Output'||g==='Points'?'open':''}><summary>${g}</summary><div>${hlp(g)}<div class="fgrid">${ST.style_fields.filter(f=>f.group===g&&f.type!=='colormap').map(f=>fieldHTML('st',f,STYLE[f.key])).join('')}</div>${g==='Colors'?'<div id="grpColors"></div>':''}</div></details>`).join('')}
    <div class="row"><button class="btn sm" id="stDefault" title="Use these settings for every new figure in this project">Save as project style</button><button class="btn sm" id="stReset">Reset style</button></div>
   </div><div><div class="stage"><div class="row"><input type="text" id="fname" placeholder="file name (optional)" style="flex:1;margin:0"><input type="text" id="ftitle" placeholder="slide title (optional)" style="flex:1;margin:0"><button class="btn pri" id="fsave">Save figure</button></div>
    <div class="hint" id="pmsg"></div><img id="pimg" alt=""></div>
@@ -479,7 +484,7 @@ function renderReport(m){
   const gb=PJ.params.markers.groupby||'leiden',labs=Object.keys(PJ.labels||{});
   m.innerHTML=`<div class="card"><h2>Figures for the report</h2><p class="d">Tick the figures to include. Drag to change their order; the number shows the slide order. Each becomes one slide with its title and a caption of the settings that made it.</p>
    <div class="row" style="margin-bottom:10px"><button class="btn" id="stdFigs" title="QC, normalization, PCA, integration, clustering and marker figures with the project style">Make standard figures</button><button class="btn sm" id="selAll">Select all</button><button class="btn sm" id="selNone">Select none</button></div><div class="gal" id="rgal"></div></div>
-  <div class="card"><h2>Report options</h2><div class="fgrid">
+  <div class="card"><h2>Report options</h2>${hlp('report_options')}<div class="fgrid">
    <label class="f">Title<input type="text" id="r_title" placeholder="${esc(PJ.name)}: single-cell analysis"></label><label class="f">Subtitle<input type="text" id="r_sub" placeholder="cells · genes · clusters"></label><label class="f">Author<input type="text" id="r_author" value="${esc(localStorage.getItem('um-author')||'')}"></label>
    <label class="f">File name<input type="text" id="r_file" placeholder="${esc(PJ.name.replace(/[^A-Za-z0-9._-]+/g,'_'))}_report"></label>
    <div class="fld"><label class="chk"><input type="checkbox" id="r_ts" checked>Title slide</label></div><div class="fld"><label class="chk"><input type="checkbox" id="r_sum" checked>Data summary (cells per step and sample)</label></div>
@@ -511,7 +516,7 @@ function renderSubset(m){
   m.innerHTML=`<div class="card"><h2>${PJ.branch?`You are in branch <b>${esc(PJ.branch)}</b>`:'Branches'}</h2><p class="d">A branch is a subset of cells (for example all T cells) analysed again from normalization: new variable genes, PCA, integration and clustering. It lives in <code>branches/&lt;name&gt;</code> of the main project, with its own figures, tables and report.</p>
    <div class="row">${br.map(b=>`<button class="btn ${PJ.branch===b?'pri':''}" data-br="${esc(b)}">${esc(b)}</button>`).join('')}<button class="btn ${PJ.branch?'':'pri'}" data-br="">main project</button></div>
    ${PJ.branch?`<div class="row" style="margin-top:12px"><label class="f" style="flex:1">Write this branch's labels back to the main project<select id="wbCol">${obsOpts(Object.keys(PJ.labels||{}).pop()||'leiden',true,false)}</select></label><label class="f" style="flex:1">as column<input type="text" id="wbNew" placeholder="e.g. cell_type_fine"></label><button class="btn" id="wbGo" style="align-self:end">Write back</button></div>`:''}</div>
-  <div class="card"><h2>New branch</h2><div class="grid"><label class="f">Name<input type="text" id="sbName" placeholder="e.g. T_cells"></label><label class="f">Pick groups from<select id="sbGb">${obsOpts(Object.keys(PJ.labels||{}).pop()||'leiden',true,false)}</select></label></div>
+  <div class="card"><h2>New branch</h2>${hlp('new_branch')}<div class="grid"><label class="f">Name<input type="text" id="sbName" placeholder="e.g. T_cells"></label><label class="f">Pick groups from<select id="sbGb">${obsOpts(Object.keys(PJ.labels||{}).pop()||'leiden',true,false)}</select></label></div>
    <div class="multi" id="sbGroups" style="margin-top:10px"></div>
    <details style="margin-top:10px"><summary>…or write a rule</summary><input type="text" id="sbQuery" placeholder="e.g. cell_type == 'T cells' and pct_counts_mt < 10"><div class="hint">Any pandas query on the cell metadata. Used instead of the ticked groups when filled in.</div></details>
    <details style="margin-top:10px" id="lassoBox"><summary>…or draw around cells (lasso)</summary><div class="hint">Drag around cells on the UMAP. Hold Shift to add another area. <span id="lassoN"></span> <button class="btn sm" id="lassoClear">Clear</button></div><canvas id="lasso" width="1000" height="560"></canvas></details>

@@ -289,3 +289,23 @@ def _coerce(t, v, default):
         return "" if v is None else v
     except (TypeError, ValueError):
         return default
+
+
+# One-line "what is this for" note under each section heading (desktop and web show the same text).
+SECTION_HELP = {
+    "project": "Everything this analysis makes is saved here: a checkpoint after each step, tables, figures and the PPTX report. "
+               "Use one folder per dataset so results don't mix, and open the folder later to continue where you stopped.",
+    "settings": "Options for this step. The defaults suit most datasets, and the note under each option says what it changes. "
+                "Press Run when you are ready; you can change them and run the step again at any time.",
+    "result": "What this step found, with numbers and preview plots. Check them before going on; if something looks wrong, "
+              "change the settings above and run the step again.",
+    "figure": "Choose a plot and what to color it by. The preview updates as you change anything; Save adds it to the figures folder and the report.",
+    "Output": "File format, size and resolution of the saved figure. Journals usually want PDF or 300+ DPI.",
+    "Points": "How each cell is drawn. Smaller, more transparent points help when there are many cells.",
+    "Colors": "Colors for groups and for gene expression. Set a color per group to keep it the same in every figure.",
+    "Axes": "Axis style: full axes, small arrows in the corner, or none.",
+    "Labels": "Legend and labels on the plot, and the plot title.",
+    "report_options": "Text and extra slides of the PowerPoint. Leave the title empty to use the project name.",
+    "new_branch": "Pick the groups of cells to keep (for example every T-cell cluster). The branch gets its own folder inside this "
+                  "project and is analysed again from normalization, so its clusters are finer.",
+}

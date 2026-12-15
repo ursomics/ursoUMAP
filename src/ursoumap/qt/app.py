@@ -14,7 +14,7 @@ from PySide6.QtCore import QUrl, QRect, QRectF
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
+    QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QSplitterHandle, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
     QButtonGroup, QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton)
 
 from .. import schema as S, __version__
@@ -91,7 +91,7 @@ def h2(t): return scaled(QLabel(t), 1.2, True)
 
 def dim(text, wrap=True):
     l = QLabel(text); l.setWordWrap(wrap); l.setTextInteractionFlags(Qt.TextSelectableByMouse)
-    l.setStyleSheet("color: palette(placeholder-text);"); return l
+    l.setObjectName("dim"); return l   # color set in Main._style (theme-aware, readable)
 
 
 def card(title=None, desc=None):
@@ -141,6 +141,32 @@ class ImageLabel(QLabel):
 
 
 # --------------------------------------------------------------------------------------------- schema-driven form
+class GripHandle(QSplitterHandle):
+    """Menu-width handle: a thin line with a grip in the middle; magenta while hovered or dragged."""
+    def __init__(self, o, parent):
+        super().__init__(o, parent); self.setMouseTracking(True); self.hot = False; self.setCursor(Qt.SplitHCursor)
+        self.setToolTip("Drag to change the menu width")
+
+    def enterEvent(self, e):
+        self.hot = True; self.update(); super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.hot = False; self.update(); super().leaveEvent(e)
+
+    def paintEvent(self, e):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); w, h = self.width(), self.height()
+        dark = self.palette().color(QPalette.WindowText).lightness() > 128
+        line = QColor(ACCENT) if self.hot else QColor("#4a4a4a" if dark else "#cfc8bd")
+        grip = QColor(ACCENT) if self.hot else QColor("#8a8a8a" if dark else "#9a948a")
+        p.fillRect(QRectF(w / 2 - 1, 0, 2, h), line)
+        p.setPen(Qt.NoPen); p.setBrush(grip); p.drawRoundedRect(QRectF(w / 2 - 3, h / 2 - 22, 6, 44), 3, 3)
+
+
+class GripSplitter(QSplitter):
+    def createHandle(self):
+        return GripHandle(self.orientation(), self)
+
+
 NAV_TITLE, NAV_SUB, NAV_STATE = Qt.UserRole + 1, Qt.UserRole + 2, Qt.UserRole + 3
 
 
@@ -363,7 +389,7 @@ class Main(QMainWindow):
         ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); self.side_scroll = ssc; ssc.setMinimumWidth(220)
         self.stack = QStackedWidget()
         # drag the line between the left menu and the page to change the menu width (remembered)
-        self.split = QSplitter(Qt.Horizontal); self.split.setObjectName("mainsplit"); self.split.setChildrenCollapsible(False); self.split.setHandleWidth(5)
+        self.split = GripSplitter(Qt.Horizontal); self.split.setObjectName("mainsplit"); self.split.setChildrenCollapsible(False); self.split.setHandleWidth(12)
         self.split.addWidget(ssc); self.split.addWidget(self.stack); self.split.setStretchFactor(0, 0); self.split.setStretchFactor(1, 1)
         sw = int(self.settings.value("side_width", 0) or 0) or max(280, int(self.fontMetrics().averageCharWidth() * 34))
         self.split.setSizes([sw, 1000]); self.split.splitterMoved.connect(lambda *_: self.settings.setValue("side_width", self.split.sizes()[0]))
@@ -378,12 +404,14 @@ class Main(QMainWindow):
     def _style(self):
         pt = QApplication.font().pointSizeF(); ind = max(22, int(pt * 1.6)); rad = ind // 2 + 1; chk, dot = _indicator_images(); chev = _indicator_images(True)
         ch = int(pt * 2.9); px = max(12, int(pt * 0.9))
+        dark = QApplication.palette().color(QPalette.WindowText).lightness() > 128
+        muted = "#b8b8b8" if dark else "#4b5563"   # explanation text: softer than body text, still easy to read
         self.setStyleSheet(f"""
-            #side, #sidein {{ border-right: 1px solid palette(mid); }}
+            QLabel#dim {{ color: {muted}; }}
+            #side, #sidein {{ border: none; }}
             #nav {{ border: none; background: transparent; outline: 0; }}
             #card {{ border: 1px solid palette(mid); border-radius: 10px; }}
             #sideline {{ background: palette(mid); }}
-            QSplitter#mainsplit::handle {{ background: transparent; }} QSplitter#mainsplit::handle:hover {{ background: {ACCENT}; }}
             QFrame#seg {{ background: palette(alternate-base); border-radius: 9px; }}
             QFrame#seg QPushButton {{ border: none; background: transparent; color: gray; border-radius: 7px; min-height: {int(ch * 0.8)}px; padding: 0 4px; }}
             QFrame#seg QPushButton:hover {{ color: palette(text); }}
@@ -719,12 +747,12 @@ class Main(QMainWindow):
         if s["key"] == "data":
             import html
             mono = QFontDatabase.systemFont(QFontDatabase.FixedFont).family()
-            c, cv = card("Project", f"Output folder: <code style=\"font-family:'{mono}'\">{html.escape(str(p.outdir))}</code>"
-                                    + (f" · {p.adata.n_obs:,} cells × {p.adata.n_vars:,} genes loaded" if p.adata is not None else ""))
+            c, cv = card("Project", S.SECTION_HELP["project"]); cv.addWidget(dim(f"Output folder: <code style=\"font-family:'{mono}'\">{html.escape(str(p.outdir))}</code>"
+                                    + (f" · {p.adata.n_obs:,} cells × {p.adata.n_vars:,} genes loaded" if p.adata is not None else "")))
             row = QHBoxLayout(); b1 = QPushButton("Open project folder…"); b1.setToolTip("Open an earlier ursoUMAP project folder (it has a project.json)")
             b1.clicked.connect(self.open_project); b2 = QPushButton("New project"); b2.clicked.connect(self.blank_project)
             row.addWidget(b1); row.addWidget(b2); row.addStretch(1); cv.addLayout(row); v.addWidget(c)
-        c, cv = card("Settings")
+        c, cv = card("Settings", S.SECTION_HELP["settings"])
         form = Form(s["fields"], p.params[s["key"]], self.obs_cols, pick_parent=self); self.forms[s["key"]] = form; cv.addWidget(form)
         if s["key"] == "data":
             def autofill():
@@ -738,7 +766,7 @@ class Main(QMainWindow):
             b2 = QPushButton("Run this and all later steps"); b2.clicked.connect(lambda: self.run_from(s["key"])); row.addWidget(b2)
         row.addStretch(1); cv.addLayout(row); v.addWidget(c)
         d = p.done.get(s["key"])
-        c, cv = card("Result" + ("  (out of date: an earlier step was re-run)" if d and d.get("stale") else ""))
+        c, cv = card("Result" + ("  (out of date: an earlier step was re-run)" if d and d.get("stale") else ""), S.SECTION_HELP["result"])
         if not d or p.adata is None:
             cv.addWidget(dim("Not run yet."))
         else:
@@ -944,7 +972,7 @@ class Main(QMainWindow):
             kind, args = ("embedding", {"basis": "X_umap", "color": "leiden"}) if "X_umap" in p.adata.obsm else (kinds[0]["key"], {})
         self.studio_plot = (kind, args)
         split = QSplitter(); left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0)
-        c, cv = card("Figure"); kc = QComboBox()
+        c, cv = card("Figure", S.SECTION_HELP["figure"]); kc = QComboBox()
         for k in kinds:
             kc.addItem(k["label"], k["key"])
         kc.setCurrentIndex(kc.findData(kind)); cv.addWidget(kc)
@@ -952,7 +980,7 @@ class Main(QMainWindow):
         groups = list(dict.fromkeys(f["group"] for f in S.STYLE_FIELDS))
         self.style_forms = []; scols = 2 if self.fontMetrics().averageCharWidth() < 9 else 1   # one column with large text, so the preview stays big
         for g in groups:
-            c, cv = card(g)
+            c, cv = card(g, S.SECTION_HELP.get(g))
             f = Form([x for x in S.STYLE_FIELDS if x["group"] == g], self.style, ncols=scols); f.changed.connect(self._studio_changed); self.style_forms.append(f); cv.addWidget(f)
             if g == "Colors":
                 self.color_box = QGridLayout(); cv.addLayout(self.color_box)
@@ -1113,7 +1141,7 @@ class Main(QMainWindow):
             bb = QPushButton(t); bb.clicked.connect(lambda _=False, on=on: [self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked) for i in range(self.rep_list.count())])
             row.addWidget(bb)
         row.addStretch(1); cv.addLayout(row); cv.addWidget(self.rep_list); v.addWidget(c)
-        c, cv = card("Report options")
+        c, cv = card("Report options", S.SECTION_HELP["report_options"])
         from ..report import DEFAULTS
         fields = [dict(key="title", label="Title", type="text", default=""), dict(key="subtitle", label="Subtitle", type="text", default=""),
                   dict(key="author", label="Author", type="text", default=self.settings.value("author", "")), dict(key="file_name", label="File name", type="text", default=""),
@@ -1178,7 +1206,7 @@ class Main(QMainWindow):
                 self.task("Write labels back", job, lambda col: self.status.showMessage(f"Written to '{col}' in the main project", 8000))
             wb.clicked.connect(wback); row.addWidget(QLabel("Labels")); row.addWidget(wc); row.addWidget(wn, 1); row.addWidget(wb); cv.addLayout(row)
         v.addWidget(c)
-        c, cv = card("New branch")
+        c, cv = card("New branch", S.SECTION_HELP["new_branch"])
         row = QHBoxLayout(); name = QLineEdit(); name.setPlaceholderText("e.g. T_cells"); gb = QComboBox(); gb.addItems(self.obs_cols())
         gb.setCurrentText(list(p.labels)[-1] if p.labels else "leiden")
         row.addWidget(QLabel("Name")); row.addWidget(name, 1); row.addWidget(QLabel("Pick groups from")); row.addWidget(gb, 1); cv.addLayout(row)
