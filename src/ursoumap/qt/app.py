@@ -12,7 +12,7 @@ from PySide6.QtCore import Qt, QEvent, QObject, QSettings, QSize, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QPainter, QFontMetrics, QFont, QFontDatabase, QIcon, QKeySequence, QPalette, QPixmap, QGuiApplication, QDesktopServices
 from PySide6.QtCore import QPoint, QUrl, QRect, QRectF
 from PySide6.QtWidgets import (
-    QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QLayout,
+    QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QSplitterHandle, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
     QButtonGroup, QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton, QDialog, QDialogButtonBox, QFormLayout)
@@ -134,41 +134,6 @@ def card(title=None, desc=None):
 
 RUN_NOTE = ("Run: only this step, with the settings above. Run this and all later steps: this step, then every step after it "
             "(use it after changing a setting here, so the later results match).")
-
-
-FLOW_SHORT = {"data": "Data", "qc": "QC", "doublets": "Ambient & doublets", "normalize": "Normalize", "reduce": "PCA & UMAP",
-              "cellcycle": "Cell cycle", "integrate": "Integration", "cluster": "Clustering", "markers": "Markers", "plots": "Plot studio",
-              "report": "Report"}
-
-
-class FlowLayout(QLayout):
-    """Lays widgets out left to right and wraps to a new line when the row is full."""
-    def __init__(self, parent=None, hs=6, vs=6):
-        super().__init__(parent); self._items = []; self.hs, self.vs = hs, vs; self.setContentsMargins(0, 0, 0, 0)
-    def addItem(self, it): self._items.append(it)
-    def count(self): return len(self._items)
-    def itemAt(self, i): return self._items[i] if 0 <= i < len(self._items) else None
-    def takeAt(self, i): return self._items.pop(i) if 0 <= i < len(self._items) else None
-    def expandingDirections(self): return Qt.Orientation(0)
-    def hasHeightForWidth(self): return True
-    def heightForWidth(self, w): return self._place(QRect(0, 0, w, 0), True)
-    def setGeometry(self, r): super().setGeometry(r); self._place(r, False)
-    def sizeHint(self): return self.minimumSize()
-    def minimumSize(self):
-        sz = QSize()
-        for it in self._items:
-            sz = sz.expandedTo(it.minimumSize())
-        return sz
-    def _place(self, r, test):
-        x, y, lh = r.x(), r.y(), 0
-        for it in self._items:
-            sh = it.sizeHint()
-            if x + sh.width() > r.right() and lh:
-                x = r.x(); y += lh + self.vs; lh = 0
-            if not test:
-                it.setGeometry(QRect(QPoint(x, y), sh))
-            x += sh.width() + self.hs; lh = max(lh, sh.height())
-        return y + lh - r.y()
 
 
 def primary(text):
@@ -711,35 +676,11 @@ class Main(QMainWindow):
     def _wrap(text):
         l = QLabel(text); l.setWordWrap(True); return l
 
-    def page(self, title, sub, key=None):
+    def page(self, title, sub):
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(36, 24, 36, 30); v.setSpacing(14)
-        if key is not None:
-            v.addWidget(self._flow_chart(key))
         v.addWidget(h1(title)); v.addWidget(dim(sub)); sc.setWidget(w); sc.body = v
         return sc
-
-    def _flow_chart(self, cur):
-        """The whole pipeline as one row of steps (wraps on narrow windows): green done, red out of date, magenta = this page. Click to go there."""
-        box = QWidget(); fl = FlowLayout(box, 4, 6); st = self.p.status()
-        keys = [k for k in FLOW_SHORT]
-        for i, k in enumerate(keys):
-            x = st.get(k, {}); d = self.p.done.get(k) or {}
-            state = "cur" if k == cur else "stale" if x.get("stale") else "done" if (x.get("done") or x.get("skipped")) else "todo"
-            if k == "plots" and self.p.figures and state == "todo":
-                state = "done"
-            txt = FLOW_SHORT[k] + (f"  {d['n_cells']:,}" if state in ("done", "stale", "cur") and d.get("n_cells") and k in S.STEP else "")
-            b = QPushButton((("✓ " if state == "done" else "! " if state == "stale" else "") + txt).replace("&", "&&")); b.setCursor(Qt.PointingHandCursor)
-            col = {"cur": ACCENT, "done": "#3fb950", "stale": "#e5534b", "todo": "#8a8a8a"}[state]
-            b.setStyleSheet(f"QPushButton{{min-height:0px;padding:3px 10px;border-radius:11px;border:1.5px solid {col};"
-                            f"{'background:' + ACCENT + ';color:white;font-weight:600;' if state == 'cur' else 'background:transparent;color:' + col + ';'}}}"
-                            f"QPushButton:hover{{border-color:{ACCENT};}}")
-            b.setToolTip({"cur": "You are here", "done": "Done", "stale": "Out of date: an earlier step was re-run", "todo": "Not run yet"}[state]
-                         + (f" · {d.get('summary', '')}" if d.get("summary") else "") + " · click to open")
-            b.clicked.connect(lambda _=False, k=k: self.go(k)); fl.addWidget(b)
-            if i < len(keys) - 1:
-                a = QLabel("→"); a.setStyleSheet("color:#8a8a8a;"); fl.addWidget(a)
-        return box
 
     def update_nav(self):
         st = self.p.status()
@@ -800,7 +741,7 @@ class Main(QMainWindow):
             self.nav.blockSignals(True); self.nav.setCurrentRow(i); self.nav.blockSignals(False)
         old = self.stack.currentWidget()
         pg = PAGES[i]
-        w = self.page(pg["title"], (f"Branch {self.p.branch} · " if self.p.branch else "") + pg["sub"], key)
+        w = self.page(pg["title"], (f"Branch {self.p.branch} · " if self.p.branch else "") + pg["sub"])
         if key in S.STEP:
             self._page_step(w.body, S.STEP[key])
         else:

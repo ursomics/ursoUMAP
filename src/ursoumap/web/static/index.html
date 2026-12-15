@@ -84,10 +84,7 @@ input[type=file].under{display:block;margin-top:6px;font-size:calc(12px * var(--
 #inSum a{color:var(--accent)}
 .sys .copy{font-size:calc(11px * var(--k));color:var(--mute);margin-top:12px;padding:0 6px}
 .content{min-width:0}
-.topbar{padding:26px 36px 4px}.flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 4px;margin-bottom:14px}
-.flow .fl{border:1.5px solid #8a8a8a;color:#8a8a8a;background:transparent;border-radius:12px;padding:3px 10px;font:inherit;font-size:calc(12.5px * var(--k));cursor:pointer}
-.flow .fl small{opacity:.8;margin-left:3px}.flow .fl.done{border-color:#3fb950;color:#3fb950}.flow .fl.stale{border-color:#e5534b;color:#e5534b}
-.flow .fl.cur{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}.flow .fl:hover{border-color:var(--accent)}.flow .fa{color:#8a8a8a;font-size:12px}.topbar h2{margin:0;font-size:calc(24px * var(--k));letter-spacing:-.4px}.topbar p{margin:4px 0 0;color:var(--mute)}
+.topbar{padding:26px 36px 4px}.topbar h2{margin:0;font-size:calc(24px * var(--k));letter-spacing:-.4px}.topbar p{margin:4px 0 0;color:var(--mute)}
 main{max-width:1080px;padding:18px 36px 70px}
 .card{border-radius:var(--r);box-shadow:var(--shadow);padding:20px 22px}
 .card h2{font-size:calc(15px * var(--k))}
@@ -233,7 +230,7 @@ main{max-width:1200px}
   <div class="sys"><div class="fsz" id="fsz" title="Text size"><button data-fs="normal" title="Normal text">A</button><button data-fs="large" title="Large text (default)">A</button><button data-fs="larger" title="Larger text">A</button></div><div class="theme" id="theme"><button data-th="light">☀︎ Light</button><button data-th="system">Auto</button><button data-th="dark">☾ Dark</button></div><h4>This machine</h4><div id="sysList"></div><div class="copy">© 2026 Ursus (@ursomics)</div></div>
 </aside>
 <div class="content">
-<div class="topbar"><div class="flow" id="flow"></div><h2 id="stepTitle"></h2><p id="stepSub"></p></div>
+<div class="topbar"><h2 id="stepTitle"></h2><p id="stepSub"></p></div>
 <main id="main"></main>
 </div>
 </div>
@@ -257,16 +254,8 @@ function logln(s){const l=$('#log');l.textContent+=s+'\n';l.scrollTop=1e9}
 
 /* ------------------------------------------------------------------ pages */
 const PAGES=()=>[...ST.steps,...ST.extra];
-const FLOW_SHORT={data:'Data',qc:'QC',doublets:'Ambient & doublets',normalize:'Normalize',reduce:'PCA & UMAP',cellcycle:'Cell cycle',integrate:'Integration',cluster:'Clustering',markers:'Markers',plots:'Plot studio',report:'Report'};
-function flowRender(){   // the whole pipeline in one row: green done, red out of date, magenta = this page; click to go there
-  const el=$('#flow');if(!el||!PJ)return;const st=PJ.status||{},done=PJ.done||{};const ks=Object.keys(FLOW_SHORT);
-  el.innerHTML=ks.map((k,i)=>{const x=st[k]||{},d=done[k]||{};let s=k===CUR?'cur':x.stale?'stale':(x.done||x.skipped)?'done':'todo';if(k==='plots'&&s==='todo'&&(PJ.figures||[]).length)s='done';
-    const n=(s!=='todo'&&d.n_cells&&k in stepIdx())?` <small>${d.n_cells.toLocaleString()}</small>`:'';
-    const tip={cur:'You are here',done:'Done',stale:'Out of date: an earlier step was re-run',todo:'Not run yet'}[s]+(d.summary?' · '+d.summary:'');
-    return `<button class="fl ${s}" data-s="${k}" title="${esc(tip)}">${s==='done'?'✓ ':s==='stale'?'! ':''}${esc(FLOW_SHORT[k])}${n}</button>${i<ks.length-1?'<span class="fa">→</span>':''}`}).join('');
-  $$('#flow .fl').forEach(b=>b.onclick=()=>go(b.dataset.s))}
 function navRender(){
-  flowRender();const st=PJ.status||{};
+  const st=PJ.status||{};
   $('#nav').innerHTML=PAGES().map(s=>{const x=st[s.key]||{};const cls=[s.key===CUR?'on':'',x.done?(x.stale?'bad':'done'):''].join(' ');
     const sub=x.done?(x.stale?'⚠ out of date · ':'')+x.summary:(x.skipped?x.summary:subFor(s));
     return `<button data-s="${s.key}" class="${cls}"><span class="n">${s.n}</span><span><span class="t">${esc(s.title)}</span><span class="s">${esc(sub)}</span></span></button>`}).join('');
