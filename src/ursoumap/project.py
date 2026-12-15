@@ -218,6 +218,21 @@ class Project:
         starts = names[up.str.startswith(q)].tolist()
         return list(dict.fromkeys(exact + sorted(starts, key=len)))[:n]
 
+    def about_numbers(self, key: str) -> dict:
+        """Real numbers for the "About this step" scheme: what goes in (cells from the step before) and what came out."""
+        keys = [x["key"] for x in S.STEPS]; i = keys.index(key) if key in keys else 0
+        inp = out = ""
+        for k in reversed(keys[:i]):
+            d = self.done.get(k)
+            if d and d.get("n_cells"):
+                inp = f"{d['n_cells']:,} cells"; break
+        if not inp and key == "data" and self.inspect_info and self.inspect_info.get("n_cells"):
+            inp = f"{self.inspect_info['n_cells']:,} cells"
+        d = self.done.get(key)
+        if d and not d.get("skipped"):
+            out = d.get("summary") or (f"{d['n_cells']:,} cells" if d.get("n_cells") else "")
+        return dict(inp=inp, out=out)
+
     def status(self):
         st = {}
         for s in S.STEPS:

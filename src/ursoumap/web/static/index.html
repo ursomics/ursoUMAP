@@ -47,6 +47,14 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .fb{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:8px 0}
 .fb div{padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)}.fb div:hover{background:var(--chip)}
 .hide{display:none!important}
+details.about{border-left:5px solid var(--accent)}details.about>summary{cursor:pointer;font-weight:700;font-size:calc(17px * var(--k));list-style:none}details.about>summary::before{content:'▾  ';color:var(--mute)}details.about:not([open])>summary::before{content:'▸  '}
+.ab-body{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:22px;margin-top:12px;align-items:center}
+.ab-scheme{display:flex;align-items:stretch;gap:6px}.ab-ar{align-self:center;color:var(--mute);font-size:20px;font-weight:700}
+.ab-node{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:4px}
+.ab-node b{font-size:calc(14.5px * var(--k))}.ab-node span{color:var(--accent);font-weight:600;font-size:calc(12.5px * var(--k))}.ab-node.act{background:var(--accent);border-color:var(--accent);color:#fff}
+.ab-txt p{margin:0 0 7px;font-size:calc(14.5px * var(--k));line-height:1.45}.ab-txt em{font-style:normal;font-weight:700;color:var(--accent);margin-right:8px}
+.ab-more summary{cursor:pointer;color:var(--mute);font-size:calc(12.5px * var(--k))}.ab-more div{color:var(--mute);margin-top:6px;line-height:1.45}
+@media (max-width:1100px){.ab-body{grid-template-columns:1fr}}
 input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{opacity:1;height:28px;cursor:pointer}
 .menu{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:50;min-width:180px}
 .menu div{padding:7px 12px;cursor:pointer}.menu div:hover{background:var(--chip)}
@@ -272,6 +280,14 @@ function render(){const m=$('#main');const s=ST.steps.find(x=>x.key===CUR);
 /* ------------------------------------------------------------------ forms from the schema */
 function obsOpts(sel,cat=true,empty=true){const cols=(PJ.obs||[]).filter(c=>!cat||c.categorical).map(c=>c.name);if(sel&&!cols.includes(sel))cols.unshift(sel);
   return (empty?'<option value="">(none)</option>':'')+cols.map(c=>`<option ${c===sel?'selected':''}>${esc(c)}</option>`).join('')}
+function aboutHTML(s){   // input → action → output with this project's numbers, then Why / What it does / What to check; foldable (remembered)
+  const a=(ST.about||{})[s.key]||{},n=((PJ.about||{})[s.key])||{},folded=localStorage.getItem('um-about-folded')==='1';
+  const node=(t,sub,act)=>`<div class="ab-node${act?' act':''}"><b>${esc(t)}</b>${sub?`<span>${esc(sub)}</span>`:''}</div>`;
+  return `<details class="card about" ${folded?'':'open'}><summary>About this step</summary><div class="ab-body">
+    <div class="ab-scheme">${node(a.inp||'',n.inp||a.inp2||'')}<span class="ab-ar">→</span>${node(a.act||'','',1)}<span class="ab-ar">→</span>${node(a.out||'',n.out||'')}</div>
+    <div class="ab-txt"><p><em>Why</em>${esc(a.why||'')}</p><p><em>What it does</em>${esc(a.does||'')}</p><p><em>What to check</em>${esc(a.check||'')}</p>
+    <details class="ab-more"><summary>More detail</summary><div>${esc(s.intro||'')}</div></details></div></div></details>`}
+document.addEventListener('toggle',e=>{const d=e.target;if(d.matches&&d.matches('details.about'))localStorage.setItem('um-about-folded',d.open?'0':'1')},true);
 function fieldHTML(stepKey,f,v){
   const id=`f_${stepKey}_${f.key}`,h=f.help?`<div class="h">${esc(f.help)}</div>`:'';
   const w=f.when?` data-when='${JSON.stringify(f.when)}'`:'';
@@ -310,7 +326,7 @@ const PREVIEWS={   // every figure a step makes (each with Save figure / Edit)
 };
 function renderStep(m,s){
   const v=PJ.params[s.key],st=PJ.status[s.key]||{},d=(PJ.done||{})[s.key];
-  let h=`<div class="card"><h2>About this step</h2><div class="xhelp" style="margin-top:6px">${esc(s.intro||'')}</div></div>`;
+  let h=aboutHTML(s);
   const runbar=`<div class="runbar"><button class="btn pri" id="runStep">&#9654;&ensp;Run ${esc(s.title)}</button>
      ${s.key!=='data'?`<button class="btn" id="runFrom" title="Run this step and every step after it">Run this and all later steps</button>`:`<button class="btn" id="openProj" title="Continue an earlier analysis: pick its output folder (it has a project.json)">Open earlier output folder…</button>`}
      <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div>

@@ -700,6 +700,54 @@ class Main(QMainWindow):
             it = self.nav.item(i); it.setData(NAV_SUB, sub); it.setData(NAV_STATE, state)
         self._fit_nav(); QTimer.singleShot(0, self._fit_nav)   # again once the sidebar width has settled
 
+    def _about_card(self, s):
+        """About this step: input → action → output (with this project's numbers), then Why / What it does / What to check.
+        Click the heading to fold it away (remembered)."""
+        a = S.ABOUT.get(s["key"], {}); nums = self.p.about_numbers(s["key"])
+        box = QFrame(); box.setObjectName("card")
+        box.setStyleSheet(f"QFrame#card{{border-left: 5px solid {ACCENT};}}")
+        v = QVBoxLayout(box); v.setContentsMargins(20, 12, 20, 16); v.setSpacing(10)
+        head = scaled(QPushButton(), 1.2, True); head.setFlat(True); head.setCursor(Qt.PointingHandCursor)
+        head.setStyleSheet("QPushButton{text-align:left;border:none;background:transparent;padding:2px 0;min-height:0px;}")
+        body = QWidget(); bl = QHBoxLayout(body); bl.setContentsMargins(0, 0, 0, 0); bl.setSpacing(22)
+
+        def node(title, sub, accent=False):
+            f = QFrame(); f.setStyleSheet(f"QFrame{{border:1.5px solid {ACCENT if accent else 'palette(mid)'};border-radius:10px;"
+                                          f"{'background:' + ACCENT + ';' if accent else ''}}} QLabel{{border:none;background:transparent;"
+                                          f"{'color:white;' if accent else ''}}}")
+            fl = QVBoxLayout(f); fl.setContentsMargins(12, 8, 12, 8); fl.setSpacing(2)
+            t = scaled(QLabel(title), 1.05, True); t.setAlignment(Qt.AlignCenter); t.setWordWrap(True); fl.addWidget(t)
+            if sub:
+                u = scaled(QLabel(sub), 0.9); u.setAlignment(Qt.AlignCenter); u.setWordWrap(True)
+                if not accent:
+                    u.setStyleSheet(f"color:{ACCENT};font-weight:600;border:none;background:transparent;")
+                fl.addWidget(u)
+            f.setMinimumWidth(120); return f
+        scheme = QWidget(); sl = QHBoxLayout(scheme); sl.setContentsMargins(0, 0, 0, 0); sl.setSpacing(6)
+        for i, (t, sub, acc) in enumerate(((a.get("inp", ""), nums["inp"] or a.get("inp2", ""), False), (a.get("act", ""), "", True),
+                                           (a.get("out", ""), nums["out"], False))):
+            sl.addWidget(node(t, sub, acc), 1)
+            if i < 2:
+                ar = scaled(QLabel("→"), 1.4, True); ar.setStyleSheet("color:gray"); sl.addWidget(ar)
+        bl.addWidget(scheme, 5)
+        txt = QWidget(); tl = QVBoxLayout(txt); tl.setContentsMargins(0, 0, 0, 0); tl.setSpacing(6)
+        for lab, key in (("Why", "why"), ("What it does", "does"), ("What to check", "check")):
+            l = QLabel(f"<span style='color:{ACCENT};font-weight:700'>{lab}</span>&nbsp;&nbsp;{a.get(key, '')}"); l.setWordWrap(True); scaled(l, 1.05); tl.addWidget(l)
+        more = QLabel(f"<a href='#' style='color:gray'>More detail</a>"); scaled(more, 0.9); tl.addWidget(more)
+        det = QLabel(s.get("intro", "")); det.setWordWrap(True); det.setStyleSheet("color:gray"); det.hide(); tl.addWidget(det)
+        more.linkActivated.connect(lambda *_: (det.setVisible(not det.isVisible()), more.setText(f"<a href='#' style='color:gray'>{'Less detail' if det.isVisible() else 'More detail'}</a>")))
+        bl.addWidget(txt, 6)
+        v.addWidget(head); v.addWidget(body)
+        sk = "about_folded"
+
+        def show(folded):
+            body.setVisible(not folded); head.setText(("▸  " if folded else "▾  ") + "About this step")
+            head.setToolTip("Click to " + ("show" if folded else "hide") + " the explanation (remembered for every step)")
+        folded = str(self.settings.value(sk, False)).lower() == "true"
+        head.clicked.connect(lambda: (self.settings.setValue(sk, body.isVisible()), show(body.isVisible())))
+        show(folded)
+        return box
+
     def _fit_studio(self):
         """Plot studio fills the window height exactly: each column scrolls on its own, no blank space below."""
         sp = getattr(self, "_studio_split", None)
@@ -884,7 +932,7 @@ class Main(QMainWindow):
     # ------------------------------------------------------------ step pages
     def _page_step(self, v, s):
         p = self.p
-        c, cv = card("About this step"); hl = QLabel(s.get("intro", "")); hl.setWordWrap(True); hl.setObjectName("help"); cv.addWidget(hl); v.addWidget(c)
+        v.addWidget(self._about_card(s))
         c, cv = card("Settings", S.SECTION_HELP["settings"])
         form = Form(s["fields"], p.params[s["key"]], self.obs_cols, pick_parent=self); self.forms[s["key"]] = form; cv.addWidget(form)
         if s["key"] == "data":

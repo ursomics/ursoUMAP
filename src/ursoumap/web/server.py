@@ -59,7 +59,7 @@ def create_app(token: str | None = None) -> Flask:
     # ------------------------------------------------------------------ state
     def project_state(p: Project):
         a = p.adata
-        return dict(params=p.params, status=p.status(), done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, inspect=_clean(p.inspect_info) if p.inspect_info else None, has_obs=p.meta_target() is not None, style=p.style,
+        return dict(params=p.params, status=p.status(), about={s['key']: p.about_numbers(s['key']) for s in S.STEPS}, done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, inspect=_clean(p.inspect_info) if p.inspect_info else None, has_obs=p.meta_target() is not None, style=p.style,
                     outdir=str(p.outdir), name=p.name, branch=p.branch, branches=(st.root.branches if st.root else []),
                     has_data=a is not None, n_cells=int(a.n_obs) if a is not None else 0, n_genes=int(a.n_vars) if a is not None else 0,
                     obs=p.obs_columns(), bases=p.bases(), layers=list(a.layers) if a is not None else [],
@@ -71,7 +71,7 @@ def create_app(token: str | None = None) -> Flask:
     @app.get("/api/state")
     def state():
         from ..tools import describe, install_info
-        return jsonify(version=__version__, steps=S.STEPS, extra=S.EXTRA_PAGES, style_fields=S.STYLE_FIELDS, plot_kinds=S.PLOT_KINDS, style_for={k: sorted(v) for k, v in S.STYLE_FOR.items()}, top_n=S.TOP_N, section_help=S.SECTION_HELP,
+        return jsonify(version=__version__, steps=S.STEPS, extra=S.EXTRA_PAGES, style_fields=S.STYLE_FIELDS, plot_kinds=S.PLOT_KINDS, style_for={k: sorted(v) for k, v in S.STYLE_FOR.items()}, about=S.ABOUT, top_n=S.TOP_N, section_help=S.SECTION_HELP,
                        tool_desc=describe(), installer=install_info(), native_pick=_native_pick_ok(), home=str(Path.home()), cwd=os.getcwd(),
                        project=project_state(P()))
 

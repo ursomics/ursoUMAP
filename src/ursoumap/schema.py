@@ -252,6 +252,47 @@ STYLE_FIELDS = [
 ]
 STYLE_DEFAULTS = {f["key"]: copy.deepcopy(f["default"]) for f in STYLE_FIELDS}
 
+# "About this step" card: a small input -> action -> output scheme, then Why / What it does / What to check.
+ABOUT = {
+    "data": dict(inp="Your file", inp2=".h5ad or Seurat .rds", act="📂  Read and check", out="Cells × genes",
+                 why="Everything starts from your count matrix.",
+                 does="Reads the file, finds the sample column and keeps the raw counts safe for later steps.",
+                 check="The cell and gene numbers look right, and the sample column is the right one."),
+    "qc": dict(inp="All cells", act="🧹  Remove low-quality cells", out="Good cells",
+               why="Dying cells and empty droplets look like fake cell types.",
+               does="Measures genes, counts and % mitochondrial reads per cell, and removes the outliers.",
+               check="In the violins, removed cells sit at the tails, not in the middle of the bulk."),
+    "doublets": dict(inp="Good cells", act="👯  Remove doublets and background RNA", out="Single cells",
+                     why="Two cells in one droplet look like a mixed, fake cell type.",
+                     does="Scores every cell for being a doublet and removes the likely ones; can also clean background RNA.",
+                     check="The doublet histogram has a small tail on the right; usually a few % of cells are removed."),
+    "normalize": dict(inp="Raw counts", act="⚖️  Normalize, pick variable genes", out="Comparable values",
+                      why="Cells are sequenced to different depths, so raw numbers can't be compared.",
+                      does="Scales every cell to the same total, log-transforms, and picks the genes that vary most.",
+                      check="In the variable-genes plot, the red genes stand clearly above the grey cloud."),
+    "reduce": dict(inp="Variable genes", act="🗺️  PCA and UMAP", out="2-D map",
+                   why="Thousands of genes are squeezed into a few signals you can cluster and draw.",
+                   does="Runs PCA, builds the neighbor graph and draws the UMAP.",
+                   check="The elbow plot flattens out, and the UMAP shows separate groups of cells."),
+    "cellcycle": dict(inp="Cells", act="🔄  Score the cell cycle", out="Phase per cell",
+                      why="Dividing cells can group by phase instead of by cell type.",
+                      does="Scores S and G2/M genes for every cell; can remove that effect if you choose.",
+                      check="On the UMAP, the phases mix inside clusters instead of forming their own clusters."),
+    "integrate": dict(inp="Several samples", act="🧩  Remove batch effects", out="Samples mixed",
+                      why="The same cell type from different samples should land in the same place.",
+                      does="Runs Harmony and/or scVI, scores them (scIB) and uses the best one.",
+                      check="In the before/after UMAPs, samples mix while cell types stay apart."),
+    "cluster": dict(inp="Neighbor graph", act="🔷  Leiden clustering", out="Clusters",
+                    why="Groups of similar cells are your candidate cell types.",
+                    does="Tries several resolutions and scores each, so you can pick one.",
+                    check="Choose the lowest resolution that still separates the cell types you expect."),
+    "markers": dict(inp="Clusters", act="🧬  Find marker genes", out="Genes per cluster",
+                    why="Marker genes tell you which cell type each cluster is.",
+                    does="Tests each cluster against all other cells and exports the tables.",
+                    check="The top genes make biological sense, for example CD3E in T cells."),
+}
+
+
 # Short notes for settings whose definition above has none: what it does, and a typical value.
 _NOTES = {
     ("data", "name"): "Used for the output folder and file names. Letters, numbers and _ work best.",

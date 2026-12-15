@@ -19,3 +19,11 @@ def test_install_each_keeps_going(monkeypatch):
     monkeypatch.setattr(tools, "install", fake)
     res = tools.install_each(["SoupX", "decontX"], log=lambda *_: None)
     assert calls == ["SoupX", "decontX"] and res == {"SoupX": "boom", "decontX": "ok"}
+
+
+def test_every_step_has_an_about_card(project):
+    for st in S.STEPS:
+        a = S.ABOUT[st["key"]]
+        assert all(a.get(k) for k in ("inp", "act", "out", "why", "does", "check")), st["key"]
+        assert set(project.about_numbers(st["key"])) == {"inp", "out"}
+    assert project.about_numbers("qc")["inp"].endswith("cells")
