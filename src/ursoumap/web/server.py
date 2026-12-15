@@ -39,7 +39,7 @@ def create_app(token: str | None = None) -> Flask:
 
     def P() -> Project:
         if st.cur is None:
-            st.root = st.cur = Project(Path.cwd() / "ursoumap_out")
+            st.root = st.cur = Project(Path.home() / "ursoumap_out")
         return st.cur
 
     def err(msg, code=400):
@@ -99,7 +99,7 @@ def create_app(token: str | None = None) -> Flask:
     @app.post("/api/project/new")
     def project_new():
         d = request.get_json() or {}
-        out = d.get("outdir") or (str(Path(d["path"]).expanduser().with_suffix("")) + "_ursoumap" if d.get("path") else "ursoumap_out")
+        out = d.get("outdir") or (str(Path(d["path"]).expanduser().with_suffix("")) + "_ursoumap" if d.get("path") else str(Path.home() / "ursoumap_out"))
         p = Project(out, name=d.get("name") or (Path(d["path"]).stem if d.get("path") else "project"))
         if d.get("path"):
             p.params["data"]["path"] = d["path"]

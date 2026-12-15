@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
-    QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton)
+    QButtonGroup, QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton)
 
 from .. import schema as S, __version__
 from ..project import Project, make_branch, write_back, LOCK
@@ -346,11 +346,19 @@ class Main(QMainWindow):
             it = QListWidgetItem(); it.setData(Qt.UserRole, pg["key"]); it.setData(Qt.UserRole + 4, pg["n"])
             it.setData(NAV_TITLE, pg["title"]); it.setData(NAV_SUB, pg.get("sub", "")); self.nav.addItem(it)
         self.nav.currentRowChanged.connect(lambda r: self.go(PAGES[r]["key"]) if r >= 0 else None)
-        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sv.addWidget(self.nav)
+        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sv.addWidget(self.nav); self.nav.installEventFilter(self)
         self.run_side = primary("▶  Run remaining steps"); self.run_side.setMinimumHeight(36); self.run_side.clicked.connect(self.run_remaining); sv.addWidget(self.run_side)
-        sv.addSpacing(6)
-        tl = QLabel("THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:600;letter-spacing:1px"); scaled(tl, 0.8); sv.addWidget(tl)
-        self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(2); sv.addLayout(self.tool_box); sv.addStretch(1)
+        sv.addStretch(1)
+        ln = QFrame(); ln.setObjectName("sideline"); ln.setFixedHeight(1); sv.addWidget(ln)
+        # text size and theme switches, as in the web UI
+        sz = default_font_size()
+        self.fs_seg, self.fs_group = self._segment([("A", sz - 3, 0.8), ("A", sz, 1.0), ("A", sz + 3, 1.2)], self.set_font_size, "Text size")
+        sv.addWidget(self.fs_seg)
+        self.th_seg, self.th_group = self._segment([("☀︎ Light", "light", 1), ("Auto", "system", 1), ("☾ Dark", "dark", 1)], self.set_theme, "Theme")
+        sv.addWidget(self.th_seg)
+        tl = QLabel("THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:700;letter-spacing:1px"); scaled(tl, 0.8); sv.addWidget(tl)
+        self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(0); sv.addLayout(self.tool_box)
+        cp = QLabel("© 2026 Ursus (@ursomics)"); cp.setStyleSheet("color:gray"); scaled(cp, 0.85); sv.addSpacing(4); sv.addWidget(cp)
         ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
         ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); self.side_scroll = ssc; ssc.setFixedWidth(max(300, int(self.fontMetrics().averageCharWidth() * 34))); hl.addWidget(ssc)
         self.stack = QStackedWidget(); hl.addWidget(self.stack, 1)
@@ -358,7 +366,7 @@ class Main(QMainWindow):
         self.status = QStatusBar(); self.setStatusBar(self.status)
         self.progress = QProgressBar(); self.progress.setFixedWidth(260); self.progress.setTextVisible(True); self.progress.hide()
         self.status.addPermanentWidget(self.progress)
-        self._menus()
+        self._menus(); self._sync_segments()
         threading.Thread(target=self._detect_tools, daemon=True).start()
 
     def _style(self):
@@ -370,6 +378,12 @@ class Main(QMainWindow):
             #side, #sidein {{ border-right: 1px solid palette(mid); }}
             #nav {{ border: none; background: transparent; outline: 0; }}
             #card {{ border: 1px solid palette(mid); border-radius: 10px; }}
+            #sideline {{ background: palette(mid); }}
+            QFrame#seg {{ background: palette(alternate-base); border-radius: 9px; }}
+            QFrame#seg QPushButton {{ border: none; background: transparent; color: gray; border-radius: 7px; min-height: {int(ch * 0.8)}px; padding: 0 4px; }}
+            QFrame#seg QPushButton:hover {{ color: palette(text); }}
+            QFrame#seg QPushButton:checked {{ background: palette(base); color: palette(text); font-weight: 600; }}
+            QPushButton#inst {{ min-height: 0px; padding: 0 {px}px; }}
             QPushButton#primary {{ background: {ACCENT}; color: #ffffff; border: none; border-radius: 7px; padding: 0 {px + 6}px; min-height: {ch}px; font-weight: 600; }}
             QPushButton#primary:hover {{ background: #F0649E; }} QPushButton#primary:disabled {{ background: #6e3a52; color: #c9c9c9; }}
             QCheckBox {{ spacing: 8px; }}
@@ -404,16 +418,42 @@ class Main(QMainWindow):
         v.addSeparator(); a = v.addAction("Open log file", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FILE)))); a.setShortcut(QKeySequence("Ctrl+J"))
         ap = v.addMenu("Appearance")
         for m, lbl in (("system", "Match system"), ("light", "Light"), ("dark", "Dark")):
-            ap.addAction(lbl, lambda m=m: (self.settings.setValue("appearance", m), apply_appearance(QApplication.instance(), m), self._style()))
+            ap.addAction(lbl, lambda m=m: self.set_theme(m))
         v.addSeparator()
         v.addAction("Zoom in", lambda: self.zoom(1), QKeySequence.ZoomIn); v.addAction("Zoom out", lambda: self.zoom(-1), QKeySequence.ZoomOut)
         v.addAction("Default size", lambda: self.zoom(0), QKeySequence("Ctrl+0"))
         h = mb.addMenu("&Help"); h.addAction("Open web UI in browser", self.open_web); h.addAction("About ursoUMAP", self.about)
 
     def zoom(self, d):
+        f = QApplication.instance().font()
+        self.set_font_size(default_font_size() if d == 0 else f.pointSizeF() * (1.1 if d > 0 else 1 / 1.1))
+
+    def _segment(self, items, on_pick, tip):
+        """Segmented switch like the web UI's (text size, theme). items: (label, value, label scale)."""
+        fr = QFrame(); fr.setObjectName("seg"); fr.setToolTip(tip); h = QHBoxLayout(fr); h.setContentsMargins(3, 3, 3, 3); h.setSpacing(3)
+        g = QButtonGroup(fr); g.setExclusive(True)
+        for lbl, val, k in items:
+            b = QPushButton(lbl); b.setCheckable(True); b.setFocusPolicy(Qt.NoFocus); b.setProperty("val", val)
+            if k != 1:
+                scaled(b, k)
+            b.clicked.connect(lambda _=False, v=val: on_pick(v)); g.addButton(b); h.addWidget(b, 1)
+        return fr, g
+
+    def _sync_segments(self):
+        pt = QApplication.instance().font().pointSizeF(); mode = self.settings.value("appearance", "dark")
+        for g, match in ((self.fs_group, lambda v: abs(float(v) - pt) < 0.3), (self.th_group, lambda v: v == mode)):
+            g.setExclusive(False)
+            for b in g.buttons():
+                b.setChecked(bool(match(b.property("val"))))
+            g.setExclusive(True)
+
+    def set_theme(self, mode):
+        self.settings.setValue("appearance", mode); apply_appearance(QApplication.instance(), mode); self._style()
+        self.nav.viewport().update(); self._sync_segments()
+
+    def set_font_size(self, size):
         app = QApplication.instance(); f = QFont(app.font())
-        size = default_font_size() if d == 0 else f.pointSizeF() * (1.1 if d > 0 else 1 / 1.1)
-        f.setPointSizeF(round(max(10.0, min(40.0, size)), 1)); app.setFont(f); self.settings.setValue("font_size", f.pointSizeF())
+        f.setPointSizeF(round(max(10.0, min(40.0, float(size))), 1)); app.setFont(f); self.settings.setValue("font_size", f.pointSizeF())
         base = f.pointSizeF()
         for w in QApplication.allWidgets():
             k = w.property("fscale")
@@ -422,7 +462,9 @@ class Main(QMainWindow):
                 if w.property("fbold"):
                     ff.setWeight(QFont.DemiBold)
                 w.setFont(ff)
-        self._style(); self.update_nav()
+        self._style(); self.update_nav(); self._sync_segments()
+        if getattr(self, "_tools_shown", None):
+            self._show_tools(*self._tools_shown)
 
     def about(self):
         QMessageBox.about(self, "ursoUMAP", f"<b>ursoUMAP {__version__}</b><br>QC, integration, clustering, markers, figures and PPTX reports "
@@ -461,10 +503,34 @@ class Main(QMainWindow):
         while self.tool_box.count():
             w = self.tool_box.takeAt(0).widget()
             if w:
-                w.deleteLater()
+                w.hide(); w.setParent(None); w.deleteLater()
+        from ..tools import install_info
+        info = install_info(); self._tools_shown = (d, desc)
+        rh = int(QFontMetrics(QApplication.font()).height() * 1.75)   # same height for every row, with or without a button
         for k, v in d.items():
-            l = QLabel(f"<span style='color:{'#3fb950' if v else '#f0716b'}'>●</span>&nbsp; {k}"); l.setToolTip(desc[k]); scaled(l, 0.9)
-            self.tool_box.addWidget(l)
+            row = QWidget(); row.setFixedHeight(rh); h = QHBoxLayout(row); h.setContentsMargins(4, 0, 0, 0); h.setSpacing(8)
+            l = QLabel(f"<span style='color:{'#3fb950' if v else '#f0716b'}'>●</span>&nbsp; "
+                       + (f"<b>{k}</b>" if v else f"<span style='color:gray'>{k}</span>"))
+            l.setToolTip(desc[k]); scaled(l, 0.9); h.addWidget(l, 1)
+            if not v and info["available"]:
+                b = QPushButton("Install"); b.setObjectName("inst"); b.setToolTip(f"Install {k} into this conda environment ({', '.join(info['packages'].get(k, []))})")
+                scaled(b, 0.85); b.setFixedHeight(rh - 4); b.clicked.connect(lambda _=False, k=k: self.install_tool(k)); h.addWidget(b)
+            self.tool_box.addWidget(row)
+        if not info["available"]:
+            why = QLabel(info["reason"]); why.setWordWrap(True); why.setStyleSheet("color:gray"); scaled(why, 0.8); self.tool_box.addWidget(why)
+
+    def install_tool(self, name):
+        from ..tools import install, detect
+        if QMessageBox.question(self, "Install", f"Install {name} into this environment? This can take several minutes.") != QMessageBox.Yes:
+            return
+
+        def job():
+            install([name], log=self.bridge.line.emit)
+            return detect(refresh=True)
+        self.task(f"Install {name}", job, lambda d: self._detect_tools_async())
+
+    def _detect_tools_async(self):
+        threading.Thread(target=self._detect_tools, daemon=True).start()
 
     @staticmethod
     def _wrap(text):
@@ -488,11 +554,19 @@ class Main(QMainWindow):
                        "subset": f"branch {self.p.branch}" if self.p.branch else f"{len(self.root.branches)} branch" + ("" if len(self.root.branches) == 1 else "es")}[k]; state = ""
             sub = sub if len(sub) < 70 else sub[:68] + "…"
             it = self.nav.item(i); it.setData(NAV_SUB, sub); it.setData(NAV_STATE, state)
-        self._fit_nav()
+        self._fit_nav(); QTimer.singleShot(0, self._fit_nav)   # again once the sidebar width has settled
+
+    def eventFilter(self, obj, e):
+        # the step list's font or width changes after zoom/theme/resize: refit its height so no step is cut off
+        if obj is getattr(self, "nav", None) and e.type() in (QEvent.FontChange, QEvent.Resize, QEvent.StyleChange):
+            QTimer.singleShot(0, self._fit_nav)
+        return super().eventFilter(obj, e)
 
     def _fit_nav(self):
-        self.nav.doItemsLayout()
-        self.nav.setFixedHeight(sum(self.nav.sizeHintForRow(i) + 1 for i in range(self.nav.count())) + 6)
+        # height = where the laid-out last step ends, so the list never scrolls or clips
+        self.nav.scrollToTop(); self.nav.doItemsLayout()
+        last = self.nav.visualItemRect(self.nav.item(self.nav.count() - 1))
+        self.nav.setFixedHeight(last.bottom() + 2 * self.nav.frameWidth() + 6)
         self.branch_box.clear(); self.branch_box.addItem("main project", "")
         for b in self.root.branches:
             self.branch_box.addItem(f"branch: {b}", b)
@@ -590,6 +664,17 @@ class Main(QMainWindow):
         self.p.listeners.append(self.bridge.line.emit); self.style = copy.deepcopy(self.p.style); self.report_sel = None
         self.go("data")
 
+    def blank_project(self):
+        """Start over with an empty project (same as the web UI's New project). Saved results on disk are kept."""
+        if self.busy:
+            QMessageBox.information(self, "Busy", "Something is still running. Wait for it to finish."); return
+        if self.p.adata is not None and QMessageBox.question(
+                self, "New project", "Close the current project and start a new one? Its saved results stay in its output folder.") != QMessageBox.Yes:
+            return
+        self.p = Project(Path.home() / "ursoumap_out"); self.root = self.p
+        self.p.listeners.append(self.bridge.line.emit); self.style = copy.deepcopy(self.p.style); self.report_sel = None; self.forms.clear()
+        self.go("data")
+
     def open_project(self):
         d = QFileDialog.getExistingDirectory(self, "Open an ursoUMAP project folder (with project.json)", str(Path.home()))
         if not d:
@@ -627,9 +712,13 @@ class Main(QMainWindow):
         p = self.p
         c, cv = card("About this step"); hl = QLabel(s.get("intro", "")); hl.setWordWrap(True); hl.setObjectName("help"); cv.addWidget(hl); v.addWidget(c)
         if s["key"] == "data":
-            c, cv = card("Project", f"Output folder: {p.outdir}" + (f" · {p.adata.n_obs:,} cells × {p.adata.n_vars:,} genes loaded" if p.adata is not None else ""))
-            row = QHBoxLayout(); b1 = QPushButton("Open data file…"); b1.clicked.connect(self.open_data); b2 = QPushButton("Open project folder…")
-            b2.clicked.connect(self.open_project); row.addWidget(b1); row.addWidget(b2); row.addStretch(1); cv.addLayout(row); v.addWidget(c)
+            import html
+            mono = QFontDatabase.systemFont(QFontDatabase.FixedFont).family()
+            c, cv = card("Project", f"Output folder: <code style=\"font-family:'{mono}'\">{html.escape(str(p.outdir))}</code>"
+                                    + (f" · {p.adata.n_obs:,} cells × {p.adata.n_vars:,} genes loaded" if p.adata is not None else ""))
+            row = QHBoxLayout(); b1 = QPushButton("Open project folder…"); b1.setToolTip("Open an earlier ursoUMAP project folder (it has a project.json)")
+            b1.clicked.connect(self.open_project); b2 = QPushButton("New project"); b2.clicked.connect(self.blank_project)
+            row.addWidget(b1); row.addWidget(b2); row.addStretch(1); cv.addLayout(row); v.addWidget(c)
         c, cv = card("Settings")
         form = Form(s["fields"], p.params[s["key"]], self.obs_cols, pick_parent=self); self.forms[s["key"]] = form; cv.addWidget(form)
         if s["key"] == "data":
