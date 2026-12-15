@@ -695,10 +695,14 @@ class Main(QMainWindow):
             res = install_each(names, log=self.bridge.line.emit); detect(refresh=True); return res
 
         def done(res):
-            self._detect_tools_async(); bad = [n for n, v in (res or {}).items() if v != "ok"]
+            self._detect_tools_async(); res = res or {}; bad = [n for n, v in res.items() if v != "ok"]; ok = [n for n, v in res.items() if v == "ok"]
+            msg = (f"Installed: {', '.join(ok)}." if ok else "Nothing was installed.") + (f"\n\nNot installed: {', '.join(bad)}." if bad else "")
             if bad:
-                QMessageBox.warning(self, "Install all missing", f"Not installed: {', '.join(bad)}. The OUTPUT log shows why.")
-        self.task("Install all missing", job, done)
+                msg += f"\n\nThe reason is in the log file (View ▸ Open log file):\n{LOG_FILE}"
+                QMessageBox.warning(self, "Install all missing", msg)
+            else:
+                QMessageBox.information(self, "Install all missing", msg)
+        self.task("Install all missing", job, done, steps=len(names))
 
     def _detect_tools_async(self):
         threading.Thread(target=self._detect_tools, daemon=True).start()

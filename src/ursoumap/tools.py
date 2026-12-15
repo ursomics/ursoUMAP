@@ -145,7 +145,7 @@ def install_each(names: Sequence[str], log: Optional[Logger] = None) -> dict:
     for i, n in enumerate(names, 1):
         log(f"── {i}/{len(names)}: {n}")
         try:
-            install([n], log=log); out[n] = "ok"
+            install([n], log=log); out[n] = "ok"; log(f"✓ {n} installed")
         except Exception as e:   # keep going with the next tool
             out[n] = str(e); log(f"✗ {n} failed: {e}")
     bad = [n for n, v in out.items() if v != "ok"]
