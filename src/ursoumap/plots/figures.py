@@ -63,19 +63,18 @@ def _cats(adata, key, s):
 def _axes_style(ax, style, basis, dims=(0, 1)):
     mode = style.get("axes", "arrows")
     lab = _basis_label(basis)
-    xl, yl = f"{lab}{dims[0] + 1}", f"{lab}{dims[1] + 1}"
+    xl, yl = style.get("xlabel") or f"{lab}{dims[0] + 1}", style.get("ylabel") or f"{lab}{dims[1] + 1}"
+    sx, sy = style.get("show_xlabel", True), style.get("show_ylabel", True)
     ax.set_aspect("auto")
     if mode == "full":
         ax.spines["top"].set_visible(False); ax.spines["right"].set_visible(False)
-        if style.get("axis_labels", True):
-            ax.set_xlabel(xl); ax.set_ylabel(yl)
+        ax.set_xlabel(xl if sx else ""); ax.set_ylabel(yl if sy else "")
         return
     ax.set_xticks([]); ax.set_yticks([])
     if mode == "frame":
         for s_ in ax.spines.values():
             s_.set_visible(True); s_.set_linewidth(0.8)
-        if style.get("axis_labels", True):
-            ax.set_xlabel(xl); ax.set_ylabel(yl)
+        ax.set_xlabel(xl if sx else ""); ax.set_ylabel(yl if sy else "")
         return
     for s_ in ax.spines.values():
         s_.set_visible(False)
@@ -84,8 +83,9 @@ def _axes_style(ax, style, basis, dims=(0, 1)):
         kw = dict(xycoords="axes fraction", textcoords="axes fraction", arrowprops=dict(arrowstyle="-|>", lw=1.1, color="black", shrinkA=0, shrinkB=0,
                                                                                        mutation_scale=9))
         ax.annotate("", xy=(L, 0), xytext=(0, 0), **kw); ax.annotate("", xy=(0, L), xytext=(0, 0), **kw)
-        if style.get("axis_labels", True):
+        if sx:
             ax.text(L / 2, -0.015, xl, transform=ax.transAxes, ha="center", va="top", fontsize=fs)
+        if sy:
             ax.text(-0.015, L / 2, yl, transform=ax.transAxes, ha="right", va="center", rotation=90, fontsize=fs)
 
 
@@ -102,10 +102,9 @@ def _scatter(ax, xy, c, style, size, order=None, cmap=None, vmin=None, vmax=None
 
 
 def _title(ax, style, auto):
-    t = style.get("title") or ""
-    if t == " ":
+    if not style.get("show_title", True):
         return
-    ax.set_title(t or auto, loc="center")
+    ax.set_title(style.get("title") or auto, loc="center")
 
 
 def _legend(ax, fig, cats, colors, style, counts=None):
@@ -199,7 +198,7 @@ def feature(p, args, style):
             vmax = ST.lim(v, style.get("vmax", "p99"))
             for j, grp in enumerate(groups):
                 sub = adata[(adata.obs[split].astype(str) == grp).values]
-                st = dict(style, vmax=str(vmax) if vmax is not None else "", title=" ")
+                st = dict(style, vmax=str(vmax) if vmax is not None else "", show_title=False)
                 embedding(p, dict(basis=basis), st, ax=axs[i, j], fig=fig, adata=sub, color=g, legend=(j == nc - 1))
                 axs[i, j].set_title(f"{g} · {grp}" if i == 0 or True else "")
         fig.tight_layout()
@@ -275,7 +274,7 @@ def qc_violin(p, args, style):
             ax.set_xlabel(gb)
         if c == "total_counts":
             ax.set_yscale("log")
-    if style.get("title") != " ":
+    if style.get("show_title", True):
         fig.suptitle(style.get("title") or f"QC metrics, {'before' if stage == 'before' else 'after'} filtering ({len(df):,} cells)", y=1.02)
     fig.tight_layout()
     return fig
@@ -331,7 +330,7 @@ def top_genes(p, args, style):
     bp = ax.boxplot(data[::-1], vert=False, showfliers=False, patch_artist=True, widths=0.6)
     for b in bp["boxes"]:
         b.set_facecolor(ST.palette(style.get("palette", "scanpy"), 1)[0]); b.set_alpha(0.7)
-    ax.set_yticks(range(1, n + 1)); ax.set_yticklabels(list(a.var_names[top][::-1]))
+    ax.set_yticks(range(1, n + 1)); ax.set_yticklabels(list(a.var_names[top][::-1])); ax.set_ylabel("Gene")
     ax.set_xlabel("% of counts per cell")
     _title(ax, style, f"Top {n} expressed genes")
     return fig
@@ -389,6 +388,8 @@ def pca_loadings(p, args, style):
         ax.barh(range(len(idx)), L[idx], color=["#4f7cac" if L[i] < 0 else "#c0504d" for i in idx])
         ax.set_yticks(range(len(idx))); ax.set_yticklabels(a.var_names[idx], fontsize=float(style.get("font_size", 10)) * 0.75)
         ax.set_title(f"PC{c}"); ax.axvline(0, color="black", lw=0.5); ax.set_xlabel("Loading")
+        if k == 0:
+            ax.set_ylabel("Gene")
     fig.tight_layout()
     return fig
 
@@ -469,7 +470,7 @@ def scib(p, args, style):
     ax.set_yticks(range(len(df))); ax.set_yticklabels([LABEL.get(i, i) for i in df.index])
     ax.set_xticks([]); [s_.set_visible(False) for s_ in ax.spines.values()]
     ax.axvline(len(met) - 0.5, color="#999", lw=0.6)
-    if style.get("title", "") != " ":
+    if style.get("show_title", True):
         ax.set_title(style.get("title") or "scIB integration benchmark", pad=60)
     return fig
 
@@ -687,7 +688,7 @@ def composition(p, args, style):
     left = np.zeros(len(frac))
     for c in frac.columns:
         ax.barh(frac.index, frac[c], left=left, color=cols[c], label=c, edgecolor="white", linewidth=0.3); left += frac[c].values
-    ax.set_xlabel("% of cells"); ax.set_xlim(0, 100); ax.invert_yaxis()
+    ax.set_xlabel("% of cells"); ax.set_ylabel(split); ax.set_xlim(0, 100); ax.invert_yaxis()
     lg = style.get("legend", "right")
     _legend(ax, fig, list(frac.columns), cols, dict(style, legend="none" if lg == "none" else "right"), ct.sum(axis=0).to_dict())
     _title(ax, style, f"{gb} per {split}")
@@ -716,11 +717,30 @@ OWN_TITLE = {"embedding", "feature", "qc_violin", "qc_scatter", "doublet_hist", 
 
 
 def _finish(fig, kind, style):
-    """Style options that work the same way on every chart: axis labels, legend, legend font size, title."""
+    """Style options that work the same way on every chart: axis labels and tick labels, legend, legend font size, title."""
+    axes = [ax for ax in fig.axes if getattr(ax, "_colorbar", None) is None]   # leave colorbars alone
+    if kind not in EMBEDDING_KINDS:
+        for which, show, text in (("x", style.get("show_xlabel", True), style.get("xlabel") or ""),
+                                  ("y", style.get("show_ylabel", True), style.get("ylabel") or "")):
+            get, put = (lambda a: a.get_xlabel(), lambda a, t: a.set_xlabel(t)) if which == "x" else (lambda a: a.get_ylabel(), lambda a, t: a.set_ylabel(t))
+            has = [ax for ax in axes if get(ax)]
+            if text and show:
+                for ax in (has or axes[:1]):
+                    put(ax, text)
+            if not show:
+                for ax in has:
+                    put(ax, "")
+    for ax in axes:
+        if not style.get("show_xticks", True):
+            ax.tick_params(axis="x", which="both", labelbottom=False, labeltop=False)
+        if not style.get("show_yticks", True):
+            ax.tick_params(axis="y", which="both", labelleft=False, labelright=False)
+        if not style.get("show_title", True):
+            ax.set_title(""); ax.set_title("", loc="left"); ax.set_title("", loc="right")
+    if not style.get("show_title", True) and getattr(fig, "_suptitle", None) is not None:
+        fig._suptitle.set_text("")
     if kind not in EMBEDDING_KINDS:
         for ax in fig.axes:
-            if not style.get("axis_labels", True):
-                ax.set_xlabel(""); ax.set_ylabel("")
             lg = ax.get_legend()
             if lg is not None:
                 if style.get("legend", "right") == "none":
@@ -729,7 +749,7 @@ def _finish(fig, kind, style):
                     for t in lg.get_texts():
                         t.set_fontsize(float(style.get("legend_size", 9)))
     t = style.get("title") or ""
-    if kind not in OWN_TITLE and t.strip():
+    if kind not in OWN_TITLE and t.strip() and style.get("show_title", True):
         fig.suptitle(t, y=1.02)
 
 

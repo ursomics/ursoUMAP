@@ -6,10 +6,11 @@ from ursoumap import schema as S
 NOT_IN_PREVIEW = {"fmt", "dpi", "rasterize"}   # only change the saved file (checked in test_saved_file_options)
 PERTURB = dict(width=lambda v: v * 1.6, height=lambda v: v * 1.6, transparent=True, font_size=17, font="Times New Roman", title="Custom title",
                point_size=40, alpha=0.3, order="group", edge=True, edge_color="#00ff00", edge_width=2.5, outline=True, outline_color="#00ff00",
-               palette="okabe", na_color="#00ff00", cmap="viridis", vmax="p50", vmin="p40", axes="full", arrow_len=0.45, axis_labels=False,
+               palette="okabe", na_color="#00ff00", cmap="viridis", vmax="p50", vmin="p40", axes="full", arrow_len=0.45, show_title=False, show_xlabel=False, show_ylabel=False,
+               xlabel="Custom X", ylabel="Custom Y", show_xticks=False, show_yticks=False,
                legend="none", legend_size=18, legend_cols=3, show_counts=True, label_outline=False)
 NEEDS = dict(edge_color=dict(edge=True), edge_width=dict(edge=True), outline_color=dict(outline=True), label_outline=dict(legend="on data"),
-             arrow_len=dict(axes="arrows"))
+             arrow_len=dict(axes="arrows"), show_xticks=dict(axes="full"), show_yticks=dict(axes="full"))
 
 
 def _png(p, kind, args, style):

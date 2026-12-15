@@ -1,7 +1,10 @@
 """Colors, fonts and saving: the Plot-studio settings applied to matplotlib."""
 from __future__ import annotations
 import io
+import logging
 from pathlib import Path
+
+logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)   # fallback fonts that are not installed are skipped quietly
 
 import matplotlib
 matplotlib.use("Agg")
@@ -70,8 +73,8 @@ def apply_rc(style):
     fs = float(style.get("font_size", 10))
     plt.rcParams.update({
         "font.size": fs, "axes.titlesize": fs * 1.15, "axes.labelsize": fs, "xtick.labelsize": fs * 0.9, "ytick.labelsize": fs * 0.9,
-        "legend.fontsize": float(style.get("legend_size", 9)), "font.family": "sans-serif",
-        "font.sans-serif": [style.get("font", "Arial"), "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"],
+        "legend.fontsize": float(style.get("legend_size", 9)),
+        "font.family": [style.get("font") or "Arial", "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"],
         "pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none", "axes.spines.top": False, "axes.spines.right": False,
         "figure.dpi": 100, "savefig.bbox": "tight", "axes.grid": False,
     })

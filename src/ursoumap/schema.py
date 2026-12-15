@@ -183,6 +183,27 @@ EXTRA_PAGES = [
 ]
 
 # ------------------------------------------------------------------------- plot style (Plot studio)
+COMMON_FONTS = ["Arial", "Helvetica", "Helvetica Neue", "Calibri", "Verdana", "Tahoma", "Trebuchet MS", "Gill Sans", "Avenir", "Avenir Next",
+                "Futura", "Lucida Grande", "Myriad Pro", "Source Sans 3", "Roboto", "Open Sans", "Lato", "Liberation Sans", "DejaVu Sans",
+                "Times New Roman", "Times", "Georgia", "Palatino", "Garamond", "Cambria", "Baskerville", "Charter", "Liberation Serif",
+                "DejaVu Serif", "Courier New", "Menlo", "DejaVu Sans Mono"]
+
+
+def _font_choices():
+    """Common fonts that are installed, then every other installed font (matplotlib can draw all of them)."""
+    try:
+        from matplotlib import font_manager as fm
+        have = {f.name for f in fm.fontManager.ttflist}
+    except Exception:
+        have = {"DejaVu Sans"}
+    first = [f for f in COMMON_FONTS if f in have] or ["DejaVu Sans"]
+    if "Arial" not in first:
+        first.insert(0, "Arial")   # the default; falls back to DejaVu Sans when missing
+    rest = sorted((f for f in have if f not in first and not f.startswith(".") and not f.startswith("Noto Sans ") and not f.startswith("Noto Serif ")),
+                  key=str.lower)
+    return [(f, f) for f in first + rest]
+
+
 STYLE_FIELDS = [
     F(key="fmt", label="Format", type="choice_multi", default=["png"], choices=ch(("png", "PNG"), ("pdf", "PDF"), ("svg", "SVG")), group="Output"),
     F(key="dpi", label="Resolution (DPI)", type="int", default=300, min=72, max=1200, step=50, group="Output"),
@@ -192,7 +213,8 @@ STYLE_FIELDS = [
     F(key="rasterize", label="Rasterize points in PDF/SVG", type="bool", default=True, group="Output",
       help="Keeps PDFs small and fast; text and axes stay vector."),
     F(key="font_size", label="Font size", type="float", default=10, min=4, max=40, step=1, group="Output"),
-    F(key="font", label="Font", type="choice", default="Arial", choices=ch("Arial", "Helvetica", "DejaVu Sans", "Liberation Sans", "Times New Roman"), group="Output"),
+    F(key="font", label="Font", type="choice", default="Arial", choices=_font_choices(), group="Output",
+      help="Common journal fonts first, then every other font installed on this computer. PDF and SVG keep the text editable."),
     F(key="point_size", label="Point size", type="float", default=0, min=0, max=200, step=0.5, group="Points", help="0 = automatic (smaller for more cells)."),
     F(key="alpha", label="Opacity", type="float", default=1.0, min=0.05, max=1, step=0.05, group="Points"),
     F(key="order", label="Draw order", type="choice", default="random", choices=ch(("random", "Random (no group hides another)"), ("group", "By group"), ("value", "High values on top")), group="Points"),
@@ -214,12 +236,18 @@ STYLE_FIELDS = [
     F(key="axes", label="Axes", type="choice", default="arrows",
       choices=ch(("arrows", "Small corner arrows (UMAP1 → / UMAP2 ↑)"), ("full", "Full axes with ticks"), ("frame", "Frame only"), ("none", "None")), group="Axes"),
     F(key="arrow_len", label="Arrow length (fraction of plot)", type="float", default=0.18, min=0.05, max=0.5, step=0.01, group="Axes"),
-    F(key="axis_labels", label="Axis labels", type="bool", default=True, group="Axes"),
+    F(key="show_title", label="Show title", type="bool", default=True, group="Axes"),
+    F(key="title", label="Title text", type="text", default="", group="Axes", help="Empty = automatic."),
+    F(key="show_xlabel", label="Show X-axis label", type="bool", default=True, group="Axes"),
+    F(key="xlabel", label="X-axis label text", type="text", default="", group="Axes", help="Empty = automatic."),
+    F(key="show_ylabel", label="Show Y-axis label", type="bool", default=True, group="Axes"),
+    F(key="ylabel", label="Y-axis label text", type="text", default="", group="Axes", help="Empty = automatic."),
+    F(key="show_xticks", label="Show X tick labels", type="bool", default=True, group="Axes"),
+    F(key="show_yticks", label="Show Y tick labels", type="bool", default=True, group="Axes"),
     F(key="legend", label="Legend", type="choice", default="right", choices=ch(("right", "Right"), ("on data", "On the clusters"), ("both", "Both"), ("none", "None")), group="Labels"),
     F(key="legend_size", label="Legend / label font size", type="float", default=9, min=4, max=40, step=1, group="Labels"),
     F(key="label_outline", label="White outline on labels", type="bool", default=True, group="Labels"),
     F(key="legend_cols", label="Legend columns", type="int", default=0, min=0, max=10, group="Labels", help="0 = automatic"),
-    F(key="title", label="Title", type="text", default="", group="Labels", help="Empty = automatic. A single space hides it."),
     F(key="show_counts", label="Show cell counts in legend", type="bool", default=False, group="Labels"),
 ]
 STYLE_DEFAULTS = {f["key"]: copy.deepcopy(f["default"]) for f in STYLE_FIELDS}
@@ -254,11 +282,13 @@ PLOT = {p["key"]: p for p in PLOT_KINDS}
 TOP_N = {"top_genes": ("Number of genes", 20), "hvg": ("Genes to name on the plot", 15), "pca_loadings": ("Genes per side", 10)}
 
 # Which Plot-studio style options each figure uses; the studio shows only these (every one changes the figure).
-_OUT = {"fmt", "dpi", "width", "height", "transparent", "font_size", "font", "title"}
+_OUT = {"fmt", "dpi", "width", "height", "transparent", "font_size", "font", "title", "show_title"}
+_XY = {"show_xlabel", "show_ylabel", "xlabel", "ylabel"}
+_TK = {"show_xticks", "show_yticks"}
 _PTS = {"point_size", "alpha", "order", "edge", "edge_color", "edge_width", "outline", "outline_color", "rasterize"}
 _CAT = {"palette", "colors", "na_color"}
 _NUM = {"cmap", "vmax", "vmin"}
-_EMB_AXES = {"axes", "arrow_len", "axis_labels"}
+_EMB_AXES = {"axes", "arrow_len"} | _XY | _TK
 _LEG = {"legend", "legend_size", "legend_cols", "show_counts", "label_outline"}
 STYLE_FOR = {
     "embedding": _OUT | _PTS | _CAT | _NUM | _EMB_AXES | _LEG,
@@ -266,19 +296,20 @@ STYLE_FOR = {
     "cellcycle": _OUT | _PTS | _EMB_AXES | {"legend", "legend_size"},
     "integration": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | _LEG,
     "umap_grid": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | {"legend_size", "label_outline"},
-    "qc_violin": _OUT | {"palette", "colors", "point_size", "alpha", "rasterize", "axis_labels"},
-    "qc_scatter": _OUT | {"point_size", "alpha", "rasterize", "cmap", "vmax", "vmin", "axis_labels", "legend", "legend_size"},
-    "doublet_hist": _OUT | {"palette", "axis_labels"},
-    "top_genes": _OUT | {"palette", "axis_labels"},
-    "hvg": _OUT | {"point_size", "alpha", "rasterize", "axis_labels", "legend", "legend_size"},
-    "elbow": _OUT | {"axis_labels", "legend", "legend_size"},
-    "pca_loadings": _OUT | {"axis_labels"},
-    "scib": _OUT,
-    "sweep": _OUT | {"axis_labels"},
-    "clustree": _OUT | {"cmap", "axis_labels"},
-    "dotplot": _OUT | {"cmap"}, "matrixplot": _OUT | {"cmap"}, "heatmap": _OUT, "violin": _OUT | {"cmap"},
+    "qc_violin": _OUT | {"palette", "colors", "point_size", "alpha", "rasterize"} | _XY | _TK,
+    "qc_scatter": _OUT | {"point_size", "alpha", "rasterize", "cmap", "vmax", "vmin", "legend", "legend_size"} | _XY | _TK,
+    "doublet_hist": _OUT | {"palette"} | _XY | _TK,
+    "top_genes": _OUT | {"palette"} | _XY | _TK,
+    "hvg": _OUT | {"point_size", "alpha", "rasterize", "legend", "legend_size"} | _XY | _TK,
+    "elbow": _OUT | {"legend", "legend_size"} | _XY | _TK,
+    "pca_loadings": _OUT | _XY | _TK,
+    "scib": _OUT | {"show_yticks"},
+    "sweep": _OUT | _XY | _TK,
+    "clustree": _OUT | {"cmap", "show_ylabel", "ylabel", "xlabel", "show_yticks"},
+    "dotplot": (_OUT - {"show_title"}) | {"cmap"} | _TK, "matrixplot": (_OUT - {"show_title"}) | {"cmap"} | _TK,
+    "heatmap": (_OUT - {"show_title"}) | _TK, "violin": (_OUT - {"show_title"}) | {"cmap"} | _TK,
     "marker_table": _OUT | {"palette", "colors"},
-    "composition": _OUT | {"palette", "colors", "axis_labels", "legend", "legend_size", "legend_cols", "show_counts"},
+    "composition": _OUT | {"palette", "colors", "legend", "legend_size", "legend_cols", "show_counts"} | _XY | _TK,
 }
 
 
@@ -304,6 +335,12 @@ def coerce(step: str, params: dict) -> dict:
 
 def coerce_style(style: dict) -> dict:
     out = copy.deepcopy(STYLE_DEFAULTS)
+    style = dict(style or {})
+    if style.get("axis_labels") is False:   # older projects: one "Axis labels" switch
+        style.setdefault("show_xlabel", False); style.setdefault("show_ylabel", False)
+    style.pop("axis_labels", None)
+    if style.get("title") == " ":            # older projects: a single space hid the title
+        style.setdefault("show_title", False); style["title"] = ""
     types = {f["key"]: f["type"] for f in STYLE_FIELDS}
     for k, v in (style or {}).items():
         out[k] = _coerce(types[k], v, out.get(k)) if k in types else v
@@ -342,8 +379,8 @@ SECTION_HELP = {
     "Output": "File format, size and resolution of the saved figure. Journals usually want PDF or 300+ DPI.",
     "Points": "How each cell is drawn. Smaller, more transparent points help when there are many cells.",
     "Colors": "Colors for groups and for gene expression. Set a color per group to keep it the same in every figure.",
-    "Axes": "Axis style: full axes, small arrows in the corner, or none.",
-    "Labels": "Legend and labels on the plot, and the plot title.",
+    "Axes": "Title, axis labels and tick labels: tick to show or hide each one, and type your own text (empty = automatic).",
+    "Labels": "Legend and the labels drawn on the plot.",
     "report_options": "Text and extra slides of the PowerPoint. Leave the title empty to use the project name.",
     "new_branch": "Pick the groups of cells to keep (for example every T-cell cluster). The branch gets its own folder inside this "
                   "project and is analysed again from normalization, so its clusters are finer.",
