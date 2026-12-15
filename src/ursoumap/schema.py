@@ -84,14 +84,16 @@ STEPS = [
                "that differ most between cells; PCA uses only these. Raw counts stay in layers['counts'].",
          fields=[
              F(key="method", label="Normalization", type="choice", default="log1p",
-               choices=ch(("log1p", "Total-count + log1p (standard)"), ("pearson", "Analytic Pearson residuals"))),
+               choices=ch(("log1p", "Total-count + log1p (standard)"), ("pearson", "Analytic Pearson residuals"),
+                          ("scran", "scran pooling (R)"), ("sct", "SCTransform v2 (Seurat, R)"))),
              F(key="target_sum", label="Counts per cell after scaling", type="int", default=10000, min=0, max=1000000, when={"method": ["log1p"]},
                help="10,000 matches Seurat's NormalizeData. 0 = median of all cells."),
-             F(key="hvg_flavor", label="HVG method", type="choice", default="seurat_v3",
+             F(key="hvg_flavor", label="HVG method", type="choice", default="seurat_v3", when={"method": ["log1p", "pearson", "scran"]},
                choices=ch(("seurat_v3", "seurat_v3 (on raw counts, recommended)"), ("seurat", "seurat (on log data)"),
-                          ("cell_ranger", "cell_ranger"), ("pearson_residuals", "Pearson residuals"))),
+                          ("cell_ranger", "cell_ranger"), ("pearson_residuals", "Pearson residuals"),
+                          ("deviance", "Deviance (binomial, on raw counts)"), ("scran", "scran modelGeneVar (R)"))),
              F(key="n_top_genes", label="Number of variable genes", type="int", default=2000, min=200, max=20000, step=100),
-             F(key="batch_aware", label="Pick HVGs per sample, then combine", type="bool", default=True,
+             F(key="batch_aware", label="Pick HVGs per sample, then combine", type="bool", default=True, when={"method": ["log1p", "pearson", "scran"]},
                help="Avoids picking genes that only differ between samples. Uses the sample column from step 1."),
              F(key="exclude", label="Leave out of HVGs", type="choice_multi", default=["mt", "ribo"],
                choices=ch(("mt", "Mitochondrial"), ("ribo", "Ribosomal"), ("hb", "Hemoglobin"), ("cc", "Cell-cycle genes"))),
@@ -304,8 +306,13 @@ _NOTES = {
     ("qc", "per_sample"): "Recommended: each sample gets its own thresholds, so a deeper-sequenced sample is not over-filtered.",
     ("doublets", "ambient"): "Removes background RNA that leaked into every droplet. None is fine for most data. Speed: SoupX and decontX take about a minute; CellBender takes 30 min to hours without a GPU.",
     ("doublets", "doublet_method"): "Finds droplets that held two cells. Speed: Scrublet is fast (seconds to a minute); scDblFinder (R) takes a few minutes and is often a bit more accurate.",
-    ("normalize", "method"): "Total-count + log1p is the standard and fast. Pearson residuals can separate rare cell types better, but it is slower and uses much more memory.",
-    ("normalize", "hvg_flavor"): "How the variable genes are picked. seurat_v3 on raw counts is the usual choice.",
+    ("normalize", "method"): "Total-count + log1p: the standard, fast. Pearson residuals: can separate rare cell types better; slower, more memory. "
+                               "scran pooling (R): size factors from groups of similar cells, best when cell types differ a lot in RNA content; a minute or two. "
+                               "SCTransform v2 (Seurat, R): models each gene's noise and picks its own variable genes; the Seurat standard, "
+                               "several minutes and more memory on large data (faster with glmGamPoi installed).",
+    ("normalize", "hvg_flavor"): "How the variable genes are picked. seurat_v3 on raw counts is the usual choice (seconds). "
+                                   "Deviance ranks genes by how badly a 'no difference between cells' model fits their counts; a top scorer in benchmarks, seconds. "
+                                   "scran modelGeneVar (R) keeps the biological part of each gene's variance; pairs well with scran normalization, under a minute.",
     ("normalize", "n_top_genes"): "Genes used for PCA, UMAP and clustering. 2000 is standard; 3000–5000 for very diverse tissues.",
     ("normalize", "exclude"): "These genes are left out of the variable genes, so they cannot drive the clusters. They stay in the data for plots.",
     ("reduce", "n_pcs_compute"): "How many components to calculate; the elbow plot then suggests how many to use. 50 is plenty.",

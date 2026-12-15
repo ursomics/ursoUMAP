@@ -15,11 +15,15 @@ TOOLS = {
     "python-pptx": ("py", "pptx", "python-pptx: writes the PowerPoint report. Used by Report & export.", ["python-pptx"]),
     "cellbender": ("bin", "cellbender", "CellBender: removes background RNA. Used by Ambient RNA & doublets, option CellBender. Very slow without a GPU (30 min to hours).", ["cellbender"]),
     "Rscript": ("bin", "Rscript", "R: needed for every Seurat / R option.", ["r-base>=4.3"]),
-    "Seurat": ("r", "Seurat", "Seurat (R): the R engine choice in QC, PCA & UMAP, Clustering and Markers.", ["r-seurat>=5", "r-matrix", "r-jsonlite"]),
+    "Seurat": ("r", "Seurat", "Seurat (R): the R engine choice in QC, PCA & UMAP, Clustering and Markers, and SCTransform in Normalize.", ["r-seurat>=5", "r-matrix", "r-jsonlite"]),
     "scDblFinder": ("r", "scDblFinder", "scDblFinder (R): finds doublets. Used by Ambient RNA & doublets, option scDblFinder. A few minutes.", ["bioconductor-scdblfinder"]),
     "SoupX": ("r", "SoupX", "SoupX (R): removes background RNA. Used by Ambient RNA & doublets, option SoupX. Fast (about a minute); needs the raw matrix.", ["r-soupx"]),
     "decontX": ("r", "celda", "decontX (R): removes background RNA. Used by Ambient RNA & doublets, option decontX. Fast (about a minute); needs no raw matrix.",
                 ["bioconductor-celda", "bioconductor-genomeinfodbdata"]),
+    "scran": ("r", "scran", "scran (R): size factors by pooling similar cells. Used by Normalize, method scran pooling. A minute or two.",
+              ["bioconductor-scran"]),
+    "glmGamPoi": ("r", "glmGamPoi", "glmGamPoi (R): makes SCTransform much faster. Used by Normalize, method SCTransform (optional; it runs without it, slower).",
+                  ["bioconductor-glmgampoi"]),
     "harmony (R)": ("r", "harmony", "Harmony (R): integration inside Seurat. Used by Integration, method Harmony in Seurat.", ["r-harmony"]),
 }
 

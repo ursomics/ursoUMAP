@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 import anndata as ad
+from pathlib import Path
 
 from .. import genes as G
 from .. import rbridge as RB
@@ -263,6 +264,8 @@ def run_normalize(p, adata, prm):
     sc.pp.normalize_total(adata, target_sum=ts)
     sc.pp.log1p(adata)
     u = urso(adata); u["norm"] = prm["method"]
+    if prm["method"] == "scran":
+        _scran(p, adata, sk)
     # genes that may not be HVGs
     excl = np.zeros(adata.n_vars, bool)
     ex = set(prm.get("exclude") or [])
@@ -271,6 +274,8 @@ def run_normalize(p, adata, prm):
             excl |= adata.var[k].values.astype(bool)
     if "cc" in ex:
         s, g2m = G.cell_cycle_genes(adata.var_names); excl |= adata.var_names.isin(s + g2m)
+    if prm["method"] == "sct":
+        return _sct(p, adata, prm, excl)
     flavor = prm["hvg_flavor"]
     if prm["method"] == "pearson" and flavor != "pearson_residuals":
         flavor = "pearson_residuals"
@@ -280,6 +285,24 @@ def run_normalize(p, adata, prm):
     sub = ad.AnnData(X=sub.layers["counts"] if flavor in ("seurat_v3", "pearson_residuals") else sub.X, obs=adata.obs[[bk]] if bk else None,
                      var=pd.DataFrame(index=sub.var_names))
     sub.X = sub.X.copy()
+    if flavor in ("deviance", "scran"):
+        bks = adata.obs[bk].astype(str).to_numpy() if bk else None
+        if flavor == "deviance":
+            score = _deviance(adata[:, ~excl].layers["counts"], bks); col = "deviance"
+        else:
+            score = _scran_hvg(p, adata[:, ~excl], sk if bk else None); col = "scran_bio"
+        top = np.argsort(-np.nan_to_num(score, nan=-np.inf))[:n]
+        hv = np.zeros(int((~excl).sum()), bool); hv[top] = True
+        full = np.full(adata.n_vars, np.nan); full[~excl] = score; adata.var[col] = full
+        hvf = np.zeros(adata.n_vars, bool); hvf[np.where(~excl)[0][hv]] = True
+        adata.var["highly_variable"] = hvf
+        adata.var["means"] = np.asarray(adata.X.mean(0)).ravel()
+        for c_ in ("variances_norm", "dispersions_norm", "residual_variances", "deviance", "scran_bio"):
+            if c_ != col and c_ in adata.var:
+                del adata.var[c_]
+        nh = int(hvf.sum())
+        pd.Series(adata.var_names[hvf]).to_csv(p.path("tables", "variable_genes.csv"), index=False, header=["gene"])
+        return adata, dict(summary=f"{NORM_NAMES[prm['method']]} · {nh:,} HVG ({'deviance' if flavor == 'deviance' else 'scran'})", n_hvg=nh)
     try:
         if flavor == "pearson_residuals":
             sc.experimental.pp.highly_variable_genes(sub, flavor="pearson_residuals", n_top_genes=n, batch_key=bk)
@@ -294,6 +317,9 @@ def run_normalize(p, adata, prm):
             sc.pp.highly_variable_genes(sub, flavor=flavor if flavor != "pearson_residuals" else "seurat_v3", n_top_genes=n)
         else:
             raise
+    for c in ("deviance", "scran_bio"):
+        if c in adata.var:
+            del adata.var[c]
     for c in ("highly_variable", "means", "variances", "variances_norm", "dispersions", "dispersions_norm", "highly_variable_rank", "residual_variances",
               "highly_variable_nbatches"):
         if c in sub.var:
@@ -303,7 +329,93 @@ def run_normalize(p, adata, prm):
     adata.var["highly_variable"] = adata.var["highly_variable"].fillna(False).astype(bool)
     nh = int(adata.var["highly_variable"].sum())
     pd.Series(adata.var_names[adata.var["highly_variable"].values]).to_csv(p.path("tables", "variable_genes.csv"), index=False, header=["gene"])
-    return adata, dict(summary=f"{'log1p' if prm['method'] == 'log1p' else 'Pearson residuals'} · {nh:,} HVG", n_hvg=nh)
+    return adata, dict(summary=f"{NORM_NAMES[prm['method']]} · {nh:,} HVG", n_hvg=nh)
+
+
+NORM_NAMES = dict(log1p="log1p", pearson="Pearson residuals", scran="scran pooling", sct="SCTransform v2")
+
+
+def _r_names(adata, genes):
+    """R (Seurat) gene names back to ours: Seurat turns '_' into '-'."""
+    back = {g.replace("_", "-"): g for g in adata.var_names}
+    return [back.get(g, g) for g in genes]
+
+
+def _deviance(counts, batches=None):
+    """Binomial deviance per gene (Townes et al. 2019, as in scry::devianceFeatureSelection); summed over batches."""
+    m = sp.csc_matrix(counts, dtype=np.float64)
+    groups = [np.arange(m.shape[0])] if batches is None else [np.where(batches == b)[0] for b in np.unique(batches)]
+    dev = np.zeros(m.shape[1])
+    for idx in groups:
+        x = m[idx]; n = np.asarray(x.sum(1)).ravel(); tot = n.sum()
+        if tot == 0:
+            continue
+        pi = np.asarray(x.sum(0)).ravel() / tot
+        lq = np.log1p(-np.clip(pi, 0, 1 - 1e-12))                   # log(1 - pi)
+        d = -lq * tot                                               # every cell as if y = 0: sum_i -n_i log(1 - pi)
+        x = x.tocoo(); y = x.data; ni = n[x.row]; pj = pi[x.col]
+        t = y * np.log(y / (ni * pj)) + np.where(ni > y, (ni - y) * np.log(np.where(ni > y, (ni - y), 1) / (ni * (1 - pj))), 0.0)
+        corr = t - (-ni * lq[x.col])                                # replace the y = 0 term for nonzero entries
+        d += np.bincount(x.col, weights=corr, minlength=m.shape[1])
+        dev += 2 * d
+    return dev
+
+
+def _scran_hvg(p, adata, sk):
+    """scran::modelGeneVar on the log-normalized data; returns the biological variance component per gene."""
+    st = RB.tmpdir(p.outdir, "scran_hvg"); RB.stage(adata, st, with_data=True)
+    RB.run("scran_hvg", st, dict(sample=sk or ""), log=p.log)
+    r = pd.read_csv(Path(st, "scran_hvg.csv"), index_col=0)
+    r.index = _r_names(adata, r.index)
+    return r["bio"].reindex(adata.var_names).to_numpy(float)
+
+
+def _scran(p, adata, sk):
+    """log1p(counts / scran size factor), size factors from scran's pooling (R)."""
+    st = RB.tmpdir(p.outdir, "scran"); RB.stage(adata, st)
+    RB.run("scran", st, dict(sample=sk or ""), log=p.log)
+    m = RB.read_meta(st).reindex(adata.obs_names)
+    sf = m["size_factor"].to_numpy(float)
+    if not np.all(np.isfinite(sf)) or np.any(sf <= 0):
+        raise RuntimeError("scran gave missing or non-positive size factors; try Total-count + log1p.")
+    cnt = adata.layers["counts"]
+    X = sp.diags(1.0 / sf) @ (cnt if sp.issparse(cnt) else sp.csr_matrix(cnt))
+    X = sp.csr_matrix(X, dtype=np.float32); X.data = np.log1p(X.data)
+    adata.X = X; adata.obs["size_factor"] = sf
+
+
+def _sct(p, adata, prm, excl):
+    """SCTransform v2 in Seurat: corrected log counts -> X, residuals of its variable genes -> obsm (PCA input)."""
+    st = RB.tmpdir(p.outdir, "sct"); RB.stage(adata, st)
+    RB.run("sct", st, dict(n_top_genes=int(prm["n_top_genes"]), exclude=list(adata.var_names[excl]), seed=0), log=p.log)
+    genes = _r_names(adata, Path(st, "sct_genes.tsv").read_text().split())
+    res = np.fromfile(Path(st, "sct_residuals.bin"), dtype=np.float32).reshape(adata.n_obs, len(genes))
+    hv = adata.var_names.isin(genes)
+    order = pd.Index(genes).get_indexer(adata.var_names[hv])          # residual columns in adata's gene order
+    adata.obsm["X_sct_residuals"] = np.ascontiguousarray(res[:, order])
+    d = RB.read_mtx(st, "sct_data.mtx")                                  # cells x SCT genes
+    dg = pd.Index(_r_names(adata, Path(st, "sct_data_genes.tsv").read_text().split()))
+    cols = adata.var_names.get_indexer(dg); ok = cols >= 0
+    X = sp.csc_matrix(adata.X, dtype=np.float32)
+    D = sp.csc_matrix(d, dtype=np.float32)[:, np.where(ok)[0]]
+    keep = np.setdiff1d(np.arange(adata.n_vars), cols[ok])               # genes SCT dropped keep their log1p values
+    full = sp.hstack([D, X[:, keep]]).tocsc()
+    perm = np.empty(adata.n_vars, int); perm[np.concatenate([cols[ok], keep])] = np.arange(adata.n_vars)
+    adata.X = full[:, perm].tocsr()
+    adata.var["highly_variable"] = hv
+    fpath = Path(st, "sct_features.csv")
+    if fpath.exists():
+        fa = pd.read_csv(fpath, index_col=0); fa.index = _r_names(adata, fa.index)
+        fa = fa.reindex(adata.var_names)
+        if "gmean" in fa: adata.var["means"] = fa["gmean"].to_numpy(float)
+        if "residual_variance" in fa: adata.var["residual_variances"] = fa["residual_variance"].to_numpy(float)
+    for c in ("variances_norm", "dispersions_norm"):
+        if c in adata.var:
+            del adata.var[c]
+    nh = int(hv.sum())
+    pd.Series(adata.var_names[hv]).to_csv(p.path("tables", "variable_genes.csv"), index=False, header=["gene"])
+    p.log(f"SCTransform v2: {nh:,} variable genes; residuals used for PCA.")
+    return adata, dict(summary=f"SCTransform v2 · {nh:,} HVG", n_hvg=nh)
 
 
 # ---------------------------------------------------------------------------------------------------- 5 PCA / neighbors / UMAP
@@ -311,7 +423,11 @@ def pca_input(adata, scale=True, regress=None, log=print):
     """Dense matrix of the HVGs used for PCA (scaled copy; X is not changed)."""
     sc = _sc()
     hv = adata.var["highly_variable"].values if "highly_variable" in adata.var else np.ones(adata.n_vars, bool)
-    if urso(adata).get("norm") == "pearson":
+    if urso(adata).get("norm") == "sct" and "X_sct_residuals" in adata.obsm:
+        hv = adata.var["highly_variable"].values
+        tmp = ad.AnnData(X=np.asarray(adata.obsm["X_sct_residuals"], np.float32).copy(), obs=adata.obs.copy())
+        scale = False
+    elif urso(adata).get("norm") == "pearson":
         tmp = ad.AnnData(X=adata.layers["counts"][:, hv].copy(), obs=adata.obs.copy())
         sc.experimental.pp.normalize_pearson_residuals(tmp)
         scale = False

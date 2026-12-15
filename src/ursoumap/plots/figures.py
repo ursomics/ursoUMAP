@@ -342,12 +342,15 @@ def hvg(p, args, style):
         raise RuntimeError("Run normalization (step 4) first.")
     v = a.var
     x = v["means"] if "means" in v else np.asarray(a.X.mean(0)).ravel()
-    y = v["variances_norm"] if "variances_norm" in v else (v["dispersions_norm"] if "dispersions_norm" in v else v.get("residual_variances"))
+    y = next((v[c] for c in ("variances_norm", "dispersions_norm", "residual_variances", "deviance", "scran_bio") if c in v), None)
+    ylab = {"deviance": "Deviance", "scran_bio": "Biological variance (scran)"}.get(next((c for c in ("variances_norm", "dispersions_norm", "residual_variances", "deviance", "scran_bio") if c in v), ""), "Normalized variance")
     fig, axs = ST.new_fig(style); ax = axs[0, 0]
     hv = v["highly_variable"].values; ps = float(style.get("point_size") or 0) or 3; al = float(style.get("alpha", 1.0)); rast = bool(style.get("rasterize", True))
     ax.scatter(np.asarray(x)[~hv], np.asarray(y)[~hv], s=ps, c="#bdbdbd", alpha=al, linewidths=0, rasterized=rast, label="other genes")
     ax.scatter(np.asarray(x)[hv], np.asarray(y)[hv], s=ps * 1.3, c="#cb181d", alpha=al, linewidths=0, rasterized=rast, label=f"variable ({hv.sum():,})")
-    ax.set_xscale("log"); ax.set_xlabel("Mean expression"); ax.set_ylabel("Normalized variance")
+    ax.set_xscale("log"); ax.set_xlabel("Mean expression"); ax.set_ylabel(ylab)
+    if ylab == "Deviance":
+        ax.set_yscale("log")
     n = int(args.get("n_genes") or 15)
     yy = np.asarray(y, float); idx = np.argsort(np.where(hv, yy, -np.inf))[::-1][:n]
     fx = [pe.withStroke(linewidth=2, foreground="white")]

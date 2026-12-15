@@ -22,7 +22,7 @@ A desktop app, a web UI and a command line, laid out like [ursoDATA](https://git
 | **1 Data** | `.h5ad` (Scanpy, e.g. from ursoDATA), `.rds` (Seurat v5 or v4, read through R), 10x `.h5`, `.loom`. Finds the raw counts (`layers['counts']`, `.raw`, or `X`) and the sample column. Raw counts are kept in `layers['counts']` through every step. |
 | **2 Quality control** | Scanpy or Seurat engine. Counts, genes, % mitochondrial / ribosomal / hemoglobin. Automatic thresholds (median ± n×MAD, per sample) or fixed numbers. Before/after violins and scatter, `qc_summary.csv`, per-cell reasons in `qc_all_cells.csv`. |
 | **3 Ambient RNA & doublets** | Scrublet (Python), scDblFinder, SoupX, decontX (R), CellBender output. Remove doublets or only flag them. |
-| **4 Normalize & HVG** | Total-count + log1p (or Pearson residuals), HVG per sample then combined, leave out MT / ribo / Hb / cell-cycle genes. |
+| **4 Normalize & HVG** | Total-count + log1p, Pearson residuals, scran pooling (R) or SCTransform v2 (Seurat). HVGs by seurat_v3, seurat, cell_ranger, Pearson residuals, deviance or scran modelGeneVar (R), per sample then combined, leave out MT / ribo / Hb / cell-cycle genes. |
 | **5 PCA & UMAP** | Elbow plot with a suggested number of PCs (where an extra PC adds < 0.1 % variance, capped at 90 % cumulative) and a plain-language note on what UMAP is (and isn't) for. Scanpy or Seurat engine. |
 | **6 Cell cycle** | S / G2M scores and phase (Tirosh genes, human or mouse); optional regression of scores, counts or % MT. |
 | **7 Integration** | Harmony, scVI, Harmony in R; the unintegrated PCA is kept as baseline. **scIB benchmark** (bio conservation + batch correction) picks the best integrated method, or you choose. |

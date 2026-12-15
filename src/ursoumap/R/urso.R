@@ -119,6 +119,44 @@ if (task == "read_rds") {
   }
   write_mtx(out, "soupx_counts.mtx"); write.csv(data.frame(row.names = cells, soupx_rho = rho), f("out_meta.csv"))
 
+} else if (task == "scran") {
+  # scran pooling: size factors from pools of similar cells (quickClusters per sample), robust to composition differences.
+  need("scran", "BiocManager::install('scran')  (or conda install -c bioconda bioconductor-scran)")
+  m <- as(readMM(f("counts.mtx")), "CsparseMatrix"); cells <- readLines(f("cells.tsv")); rownames(m) <- safe; colnames(m) <- cells
+  meta <- read.csv(f("meta.csv"), row.names = 1, check.names = FALSE)[cells, , drop = FALSE]
+  block <- if (nzchar(args$sample) && args$sample %in% colnames(meta)) as.character(meta[[args$sample]]) else NULL
+  cl <- scran::quickCluster(m, block = block, min.size = min(100, max(10, floor(ncol(m) / 20))))
+  sf <- scran::calculateSumFactors(m, clusters = cl)
+  write.csv(data.frame(row.names = cells, size_factor = sf, scran_cluster = as.character(cl)), f("out_meta.csv"))
+  msg("scran: %d pre-clusters, size factors %.2f to %.2f (median %.2f)", length(unique(cl)), min(sf), max(sf), median(sf))
+
+} else if (task == "scran_hvg") {
+  need("scran", "BiocManager::install('scran')  (or conda install -c bioconda bioconductor-scran)")
+  d <- as(readMM(f("data.mtx")), "CsparseMatrix"); cells <- readLines(f("cells.tsv")); rownames(d) <- safe; colnames(d) <- cells
+  meta <- read.csv(f("meta.csv"), row.names = 1, check.names = FALSE)[cells, , drop = FALSE]
+  block <- if (nzchar(args$sample) && args$sample %in% colnames(meta)) as.character(meta[[args$sample]]) else NULL
+  v <- scran::modelGeneVar(d, block = block)
+  write.csv(data.frame(row.names = rownames(v), mean = v$mean, total = v$total, bio = v$bio), f("scran_hvg.csv"))
+  msg("scran modelGeneVar: %d genes with positive biological variance", sum(v$bio > 0, na.rm = TRUE))
+
+} else if (task == "sct") {
+  # SCTransform v2: Pearson residuals of a regularized negative-binomial model. Residuals of the variable genes go to PCA;
+  # the corrected counts (log1p) become the normalized data for plots and markers.
+  o <- load_obj()
+  excl <- gsub("_", "-", as.character(unlist(args$exclude)))
+  n <- as.integer(args$n_top_genes)
+  if (!requireNamespace("glmGamPoi", quietly = TRUE)) msg("glmGamPoi is not installed: SCTransform runs without it (slower).")
+  o <- SCTransform(o, vst.flavor = "v2", variable.features.n = n + length(intersect(excl, rownames(o))), verbose = FALSE)
+  vf <- head(setdiff(VariableFeatures(o), excl), n)
+  r <- GetAssayData(o, assay = "SCT", layer = "scale.data")[vf, , drop = FALSE]
+  writeLines(vf, f("sct_genes.tsv"))
+  fa <- tryCatch(SCTResults(o, assay = "SCT", slot = "feature.attributes"), error = function(e) NULL)
+  if (!is.null(fa)) write.csv(fa[, intersect(c("gmean", "residual_variance"), colnames(fa)), drop = FALSE], f("sct_features.csv"))
+  con <- file(f("sct_residuals.bin"), "wb"); writeBin(as.vector(t(r)), con, size = 4); close(con)   # cells x genes, row-major float32
+  d <- GetAssayData(o, assay = "SCT", layer = "data")
+  write_mtx(d, "sct_data.mtx"); writeLines(rownames(d), f("sct_data_genes.tsv"))
+  msg("SCTransform v2: %d variable genes, residuals %d x %d", length(vf), ncol(r), nrow(r))
+
 } else if (task == "pca_umap") {
   o <- load_obj()
   o <- NormalizeData(o, verbose = FALSE)
