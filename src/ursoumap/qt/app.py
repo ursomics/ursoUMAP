@@ -12,7 +12,7 @@ from PySide6.QtCore import Qt, QEvent, QObject, QSettings, QSize, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QPainter, QFontMetrics, QFont, QFontDatabase, QIcon, QKeySequence, QPalette, QPixmap, QGuiApplication, QDesktopServices
 from PySide6.QtCore import QUrl, QRect, QRectF
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
+    QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QSplitterHandle, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
     QButtonGroup, QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton, QDialog, QDialogButtonBox, QFormLayout)
@@ -76,6 +76,31 @@ def _indicator_images(chevron=False):
     if not dot.exists():
         dot.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="{ACCENT}"/></svg>')
     return chk.as_posix(), dot.as_posix()
+
+
+def _arrow_images():
+    """Up / down arrows for number boxes (grey, readable on light and dark)."""
+    import tempfile
+    d = Path(tempfile.gettempdir()) / "ursoumap_ui"; d.mkdir(exist_ok=True)
+    up, dn = d / "spin_up.svg", d / "spin_down.svg"
+    for f, path in ((up, "M4 10l4-4 4 4"), (dn, "M4 6l4 4 4-4")):
+        if not f.exists():
+            f.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="{path}" fill="none" stroke="#9a9a9a" stroke-width="2" '
+                         'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    return up.as_posix(), dn.as_posix()
+
+
+class NoWheel(QObject):
+    """The mouse wheel over a number box or drop-down scrolls the page; it never changes the value."""
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.Wheel and isinstance(obj, (QAbstractSpinBox, QComboBox)) and not (isinstance(obj, QComboBox) and obj.view().isVisible()):
+            p = obj.parentWidget()
+            while p is not None and not isinstance(p, QAbstractScrollArea):
+                p = p.parentWidget()
+            if p is not None:
+                QApplication.sendEvent(p.viewport(), e)
+            return True
+        return False
 
 
 def scaled(w, k, bold=None):
@@ -262,7 +287,8 @@ class Form(QWidget):
                     w = QSpinBox(); w.setRange(int(f.get("min", 0)), int(f.get("max", 10 ** 9))); w.setSingleStep(int(f.get("step", 1))); w.setValue(int(val or 0))
                     w.valueChanged.connect(self.changed)
                 elif t == "float":
-                    w = QDoubleSpinBox(); w.setDecimals(3); w.setRange(float(f.get("min", 0)), float(f.get("max", 1e9))); w.setSingleStep(float(f.get("step", 0.1)))
+                    st_ = str(f.get("step", 0.1)); dec = min(3, max(1, len(st_.split(".")[1].rstrip("0")) if "." in st_ else 1))
+                    w = QDoubleSpinBox(); w.setDecimals(dec); w.setRange(float(f.get("min", 0)), float(f.get("max", 1e9))); w.setSingleStep(float(f.get("step", 0.1)))
                     w.setValue(float(val or 0)); w.valueChanged.connect(self.changed)
                 elif t == "color":
                     w = QPushButton(str(val)); w.setProperty("color", str(val)); self._paint(w)
@@ -386,6 +412,7 @@ class Main(QMainWindow):
         super().__init__()
         self.setWindowTitle("ursoUMAP"); self.resize(1400, 920); self.setMinimumSize(1080, 720)
         self.settings = QSettings("ursoSOFT", "ursoUMAP")
+        self._nowheel = NoWheel(self); QApplication.instance().installEventFilter(self._nowheel)
         self.bridge = Bridge(); self.bridge.line.connect(self.log); self.bridge.done.connect(self._task_done); self.bridge.image.connect(self._image_ready); self.bridge.tools.connect(self._show_tools)
         self.p = Project(Path.home() / "ursoumap_out"); self.root = self.p
         self.p.listeners.append(self.bridge.line.emit)
@@ -441,7 +468,7 @@ class Main(QMainWindow):
         threading.Thread(target=self._detect_tools, daemon=True).start()
 
     def _style(self):
-        pt = QApplication.font().pointSizeF(); ind = max(18, int(pt * 1.35)); rad = ind // 2 + 1; chk, dot = _indicator_images(); chev = _indicator_images(True)
+        pt = QApplication.font().pointSizeF(); ind = max(18, int(pt * 1.35)); rad = ind // 2 + 1; chk, dot = _indicator_images(); chev = _indicator_images(True); spin_up, spin_dn = _arrow_images()
         ch = int(pt * 2.9); px = max(12, int(pt * 0.9))
         dark = QApplication.palette().color(QPalette.WindowText).lightness() > 128
         muted = "#b8b8b8" if dark else "#4b5563"   # explanation text: softer than body text, still easy to read
@@ -466,6 +493,13 @@ class Main(QMainWindow):
             QPushButton:hover {{ border-color: {ACCENT}; }}
             QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{ min-height: {ch}px; padding: 0 {px}px; border: 1px solid palette(mid); border-radius: 7px; background: palette(base); }}
             QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border: 1px solid {ACCENT}; }}
+            QSpinBox, QDoubleSpinBox {{ padding-right: {ch}px; }}
+            QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ subcontrol-origin: border; width: {int(ch * 0.85)}px; border-left: 1px solid palette(mid); background: transparent; }}
+            QAbstractSpinBox::up-button {{ subcontrol-position: top right; border-top-right-radius: 7px; }}
+            QAbstractSpinBox::down-button {{ subcontrol-position: bottom right; border-bottom-right-radius: 7px; border-top: 1px solid palette(mid); }}
+            QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{ background: palette(midlight); }}
+            QAbstractSpinBox::up-arrow {{ image: url({spin_up}); width: {int(ind * 0.7)}px; height: {int(ind * 0.7)}px; }}
+            QAbstractSpinBox::down-arrow {{ image: url({spin_dn}); width: {int(ind * 0.7)}px; height: {int(ind * 0.7)}px; }}
             QComboBox::drop-down {{ border: none; width: {ch}px; }} QComboBox::down-arrow {{ image: url({chev}); width: {ind}px; height: {ind}px; }}
             QLabel#help {{ border: 1px solid palette(mid); border-radius: 8px; padding: 10px 12px; }}
             QTableWidget {{ border: 1px solid palette(mid); border-radius: 6px; }}

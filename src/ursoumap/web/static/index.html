@@ -47,6 +47,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .fb{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:8px 0}
 .fb div{padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)}.fb div:hover{background:var(--chip)}
 .hide{display:none!important}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{opacity:1;height:28px;cursor:pointer}
 .menu{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:50;min-width:180px}
 .menu div{padding:7px 12px;cursor:pointer}.menu div:hover{background:var(--chip)}
 
@@ -551,6 +552,8 @@ function argForm(){const k=ST.plot_kinds.find(x=>x.key===PLOT.kind);const a=PLOT
   const draw=debounce(()=>{read();drawPlot();groupColors()},400);
   $$('[data-arg]').forEach(el=>{el.addEventListener('change',draw);if(el.dataset.arg==='genes')el.addEventListener('input',debounce(async()=>{const q=el.value.split(/[\s,;]+/).pop();if(q.length<2)return;const g=await jget('/api/genes?q='+encodeURIComponent(q));$('#geneList').innerHTML=g.map(x=>`<option>${esc(x)}</option>`).join('')},250))});
   groupColors()}
+// the mouse wheel over a number box scrolls the page and never changes the value (arrows and typing still work)
+document.addEventListener('wheel',e=>{const t=e.target;if(t&&t.matches&&t.matches('input[type=number]')&&document.activeElement===t)t.blur()},{passive:true,capture:true});
 function styleScope(){const use=new Set((ST.style_for||{})[PLOT.kind]||ST.style_fields.map(f=>f.key));   // only the options this figure uses
   ST.style_fields.forEach(f=>{const el=$('#f_st_'+f.key);const fld=el&&el.closest('.fld');if(fld)fld.classList.toggle('hide',!use.has(f.key))});
   $$('.grp[data-grp]').forEach(d=>{const g=d.dataset.grp;d.classList.toggle('hide',!ST.style_fields.some(f=>f.group===g&&use.has(f.key)))});
