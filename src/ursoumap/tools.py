@@ -8,18 +8,18 @@ Logger = Callable[[str], None]
 
 # name shown in the UI -> (kind, how to detect, description, conda packages)
 TOOLS = {
-    "scanpy": ("py", "scanpy", "Scanpy (core engine)", ["scanpy"]),
-    "harmonypy": ("py", "harmonypy", "Harmony integration (Python)", ["harmonypy"]),
-    "scvi-tools": ("py", "scvi", "scVI integration (PyTorch)", ["scvi-tools"]),
-    "scib-metrics": ("py", "scib_metrics", "scIB integration benchmark", ["scib-metrics"]),
-    "python-pptx": ("py", "pptx", "PowerPoint report", ["python-pptx"]),
-    "cellbender": ("bin", "cellbender", "CellBender ambient RNA removal", ["cellbender"]),
-    "Rscript": ("bin", "Rscript", "R", ["r-base>=4.3"]),
-    "Seurat": ("r", "Seurat", "Seurat (R)", ["r-seurat>=5", "r-matrix", "r-jsonlite"]),
-    "scDblFinder": ("r", "scDblFinder", "scDblFinder doublets (R)", ["bioconductor-scdblfinder"]),
-    "SoupX": ("r", "SoupX", "SoupX ambient RNA (R)", ["r-soupx"]),
-    "decontX": ("r", "celda", "decontX ambient RNA (R, celda)", ["bioconductor-celda", "bioconductor-genomeinfodbdata"]),
-    "harmony (R)": ("r", "harmony", "Harmony for Seurat (R)", ["r-harmony"]),
+    "scanpy": ("py", "scanpy", "Scanpy: the core analysis engine. Needed for every step.", ["scanpy"]),
+    "harmonypy": ("py", "harmonypy", "Harmony (Python): removes sample differences. Used by Integration, method Harmony.", ["harmonypy"]),
+    "scvi-tools": ("py", "scvi", "scVI: deep-learning integration. Used by Integration, method scVI.", ["scvi-tools"]),
+    "scib-metrics": ("py", "scib_metrics", "scIB metrics: scores the integration methods. Used by Integration, Run scIB benchmark.", ["scib-metrics"]),
+    "python-pptx": ("py", "pptx", "python-pptx: writes the PowerPoint report. Used by Report & export.", ["python-pptx"]),
+    "cellbender": ("bin", "cellbender", "CellBender: removes background RNA. Used by Ambient RNA & doublets, option CellBender.", ["cellbender"]),
+    "Rscript": ("bin", "Rscript", "R: needed for every Seurat / R option.", ["r-base>=4.3"]),
+    "Seurat": ("r", "Seurat", "Seurat (R): the R engine choice in QC, PCA & UMAP, Clustering and Markers.", ["r-seurat>=5", "r-matrix", "r-jsonlite"]),
+    "scDblFinder": ("r", "scDblFinder", "scDblFinder (R): finds doublets. Used by Ambient RNA & doublets, option scDblFinder.", ["bioconductor-scdblfinder"]),
+    "SoupX": ("r", "SoupX", "SoupX (R): removes background RNA. Used by Ambient RNA & doublets, option SoupX.", ["r-soupx"]),
+    "decontX": ("r", "celda", "decontX (R): removes background RNA. Used by Ambient RNA & doublets, option decontX.", ["bioconductor-celda", "bioconductor-genomeinfodbdata"]),
+    "harmony (R)": ("r", "harmony", "Harmony (R): integration inside Seurat. Used by Integration, method Harmony in Seurat.", ["r-harmony"]),
 }
 
 
