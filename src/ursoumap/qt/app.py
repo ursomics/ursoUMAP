@@ -157,10 +157,15 @@ class ImageLabel(QLabel):
         self._pm = pixmap_from_png(data); self._dpr = min(2.0, max(1.0, self.devicePixelRatioF())); self._fit()
     def resizeEvent(self, e):
         super().resizeEvent(e); self._fit()
+        rr = getattr(self, "rerender", None)   # drawn for a different width: draw again at the new size (sharp, never stretched)
+        if rr and self._pm and abs(self.width() - getattr(self, "drawn_for", 0)) > 0.15 * max(1, self.width()):
+            if not hasattr(self, "_rt"):
+                self._rt = QTimer(self, singleShot=True, interval=400); self._rt.timeout.connect(lambda: self.rerender and self.rerender())
+            self._rt.start()
     def _fit(self):
         if self._pm and not self._pm.isNull():
             r = getattr(self, "_dpr", 1.0); w = max(200, self.width() - 4)
-            pm = self._pm.scaledToWidth(int(min(w, self._pm.width() / r * 2) * r), Qt.SmoothTransformation); pm.setDevicePixelRatio(r)
+            pm = self._pm.scaledToWidth(int(min(w, self._pm.width() / r) * r), Qt.SmoothTransformation); pm.setDevicePixelRatio(r)
             self.setPixmap(pm); self.setMinimumHeight(min(int(pm.height() / r), 900))
     def mousePressEvent(self, e):
         if self._pm:
@@ -739,10 +744,19 @@ class Main(QMainWindow):
         else:
             self.go(self.cur)
 
-    def render_image(self, label, kind, args, style=None, dpi=110):
+    def render_image(self, label, kind, args, style=None, dpi=None):
+        """Draw a preview at the pixel size it is shown at (x2 on Retina), so it is sharp at any window size."""
         from ..plots import preview_png
         p = self.p
-        dpi = int(dpi * min(2.0, max(1.0, self.devicePixelRatioF())))   # sharp on Retina screens
+        r = min(2.0, max(1.0, self.devicePixelRatioF()))
+        if dpi is None:
+            win = float(S.coerce_style(style if style is not None else p.style)["width"])
+            px = max(label.width() - 4, 420); label.drawn_for = label.width()
+            dpi = max(72, min(500, int(px * r / max(win, 1.0))))
+            if isinstance(label, ImageLabel):
+                label.rerender = lambda: self.render_image(label, kind, args, style)
+        else:
+            dpi = int(dpi * r)
 
         def t():
             try:
@@ -874,7 +888,7 @@ class Main(QMainWindow):
                     grid.addWidget(box, n // 2, 0, 1, 2); n += 2
                 else:
                     grid.addWidget(box, n // 2, n % 2); n += 1
-                self.render_image(im, kind, args, dpi=120)
+                self.render_image(im, kind, args)
             cv.addLayout(grid)
         v.addWidget(c)
         if s["key"] == "markers" and p.adata is not None:
@@ -1515,8 +1529,8 @@ class Main(QMainWindow):
 
     def _draw(self):
         kind, a = self.studio_plot; st = S.coerce_style(self.style); self._studio_snap()
-        self.pmsg.setText(f"Preview at screen resolution. Saved files use {st['dpi']} DPI, {st['width']} × {st['height']} in, {' + '.join(st['fmt']).upper()}.")
-        self.render_image(self.pimg, kind, a, st, dpi=110)
+        self.pmsg.setText(f"Preview drawn at the size shown here. Saved files use {st['dpi']} DPI, {st['width']} × {st['height']} in, {' + '.join(st['fmt']).upper()}.")
+        self.render_image(self.pimg, kind, a, st)
 
     # ------------------------------------------------------------ gallery (studio + report)
     def gallery(self, selectable):

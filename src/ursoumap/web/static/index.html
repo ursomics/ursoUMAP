@@ -357,10 +357,12 @@ function previews(k){const box=$('#prev');if(!box)return;box.innerHTML='';
 function pvCard(kind,args,wide){const d=document.createElement('div');d.className='pv'+(wide?' wide':'');
   const lab=(ST.plot_kinds.find(p=>p.key===kind)||{}).label||kind;
   d.innerHTML=`<div class="pt"><span>${esc(lab)}${args.color?' · '+esc(args.color):''}${args.stage?' · '+args.stage:''}</span><button class="btn sm" data-a="save">Save figure</button><button class="btn sm" data-a="edit">Edit in Plot studio</button></div><div class="msg"><span class="spin"></span> drawing…</div>`;
-  preview(kind,args,null,140).then(url=>{d.querySelector('.msg').outerHTML=`<img src="${url}">`;d.querySelector('img').onclick=()=>zoom(url)}).catch(e=>{d.querySelector('.msg').textContent=e.message});
+  preview(kind,args,null,fitDpi(d.clientWidth-16,(PJ.style||{}).width)).then(url=>{d.querySelector('.msg').outerHTML=`<img src="${url}">`;d.querySelector('img').onclick=()=>zoom(url)}).catch(e=>{d.querySelector('.msg').textContent=e.message});
   d.querySelector('[data-a=save]').onclick=async()=>{try{await jpost('/api/plot/save',{kind,args});toast('Saved to figures/');await refresh()}catch(e){toast(e.message,1)}};
   d.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind,args:{...args}};go('plots')};return d}
-async function preview(kind,args,style,dpi){dpi=Math.round((dpi||110)*Math.min(2,Math.max(1,window.devicePixelRatio||1)));   // sharp on Retina screens
+let _rsz=0;window.addEventListener('resize',()=>{clearTimeout(_rsz);_rsz=setTimeout(()=>{if($('#pimg')&&typeof drawPlot==='function')drawPlot()},500)});   // redraw sharp after the window changes size
+function fitDpi(px,widthIn){return Math.max(72,Math.min(500,Math.round(Math.max(px,420)*Math.min(2,Math.max(1,window.devicePixelRatio||1))/Math.max(1,+widthIn||5.5))))}   // drawn at the size it is shown (x2 on Retina)
+async function preview(kind,args,style,dpi){
   const r=await api('/api/plot/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,args,style,dpi})});return URL.createObjectURL(await r.blob())}
 function zoom(url){const z=document.createElement('div');z.className='zoom';z.innerHTML=`<img src="${url}">`;z.onclick=()=>z.remove();document.body.appendChild(z)}
 
@@ -567,7 +569,7 @@ async function groupColors(){const box=$('#grpColors');if(!box)return;const col=
   $$('#grpColors input[type=color]').forEach(el=>el.addEventListener('change',()=>{STYLE.colors=STYLE.colors||{};STYLE.colors[col]=STYLE.colors[col]||{};STYLE.colors[col][el.dataset.g]=el.value;drawPlot()}));
   $('#clrReset').onclick=()=>{if(STYLE.colors)delete STYLE.colors[col];groupColors();drawPlot()}}
 let drawSeq=0;async function drawPlot(){if(!$('#pmsg'))return;snapStudio();const me=++drawSeq;$('#pmsg').innerHTML='<span class="spin"></span> drawing…';
-  try{const url=await preview(PLOT.kind,PLOT.args,STYLE,110);if(me!==drawSeq||!$('#pimg'))return;$('#pimg').src=url;$('#pimg').onclick=()=>zoom(url);$('#pmsg').textContent=`Preview at screen resolution. Saved files use ${STYLE.dpi} DPI, ${STYLE.width} × ${STYLE.height} in, ${(STYLE.fmt||[]).join(' + ').toUpperCase()}.`}catch(e){if(me===drawSeq&&$('#pmsg')){$('#pmsg').textContent=e.message;$('#pimg').removeAttribute('src')}}}
+  try{const url=await preview(PLOT.kind,PLOT.args,STYLE,fitDpi(($('.stage')||{}).clientWidth-26,STYLE.width));if(me!==drawSeq||!$('#pimg'))return;$('#pimg').src=url;$('#pimg').onclick=()=>zoom(url);$('#pmsg').textContent=`Preview drawn at the size shown here. Saved files use ${STYLE.dpi} DPI, ${STYLE.width} × ${STYLE.height} in, ${(STYLE.fmt||[]).join(' + ').toUpperCase()}.`}catch(e){if(me===drawSeq&&$('#pmsg')){$('#pmsg').textContent=e.message;$('#pimg').removeAttribute('src')}}}
 function debounce(f,ms){let t;return (...a)=>{clearTimeout(t);t=setTimeout(()=>f(...a),ms)}}
 
 /* gallery (studio + report) */
