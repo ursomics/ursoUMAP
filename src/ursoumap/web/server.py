@@ -71,7 +71,7 @@ def create_app(token: str | None = None) -> Flask:
     @app.get("/api/state")
     def state():
         from ..tools import describe, install_info
-        return jsonify(version=__version__, steps=S.STEPS, extra=S.EXTRA_PAGES, style_fields=S.STYLE_FIELDS, plot_kinds=S.PLOT_KINDS, section_help=S.SECTION_HELP,
+        return jsonify(version=__version__, steps=S.STEPS, extra=S.EXTRA_PAGES, style_fields=S.STYLE_FIELDS, plot_kinds=S.PLOT_KINDS, style_for={k: sorted(v) for k, v in S.STYLE_FOR.items()}, top_n=S.TOP_N, section_help=S.SECTION_HELP,
                        tool_desc=describe(), installer=install_info(), native_pick=_native_pick_ok(), home=str(Path.home()), cwd=os.getcwd(),
                        project=project_state(P()))
 

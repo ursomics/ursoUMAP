@@ -241,7 +241,8 @@ def qc_violin(p, args, style):
     cols = [c for c in QC_COLS if c[0] in df]
     groups = sorted(df[gb].astype(str).unique()) if gb else ["all"]
     colors = ST.group_colors(style, groups, p.adata if gb in getattr(p.adata, "obs", {}) else None, gb)
-    fig, axs = ST.new_fig(style, w=max(style["width"], 1.4 * len(cols) * max(1, len(groups)) ** 0.5 * 1.3), h=style["height"] * 0.8, ncols=len(cols))
+    fig, axs = ST.new_fig(style, w=style["width"] * max(1.0, 0.35 * len(cols) * max(1, len(groups)) ** 0.5), h=style["height"] * 0.8, ncols=len(cols))
+    ps = float(style.get("point_size") or 0) or 0.6; al = float(style.get("alpha", 1.0)); rast = bool(style.get("rasterize", True))
     thr = {}
     try:
         thr = json.loads(p.adata.uns.get("urso", {}).get("qc_thresholds", "{}")) if stage == "before" else {}
@@ -252,12 +253,12 @@ def qc_violin(p, args, style):
         data = [df.loc[df[gb].astype(str) == g, c].values if gb else df[c].values for g in groups]
         parts = ax.violinplot([d if len(d) else [0] for d in data], showextrema=False, widths=0.8)
         for b, g in zip(parts["bodies"], groups):
-            b.set_facecolor(colors[g]); b.set_alpha(0.75); b.set_edgecolor("none")
+            b.set_facecolor(colors[g]); b.set_alpha(0.75 * al); b.set_edgecolor("none")
         rng = np.random.default_rng(0)
         for i, d in enumerate(data):
             if len(d) > 4000:
                 d = rng.choice(d, 4000, replace=False)
-            ax.scatter(i + 1 + rng.uniform(-0.25, 0.25, len(d)), d, s=0.6, c="black", alpha=0.35, linewidths=0, rasterized=True)
+            ax.scatter(i + 1 + rng.uniform(-0.25, 0.25, len(d)), d, s=ps, c="black", alpha=0.35 * al, linewidths=0, rasterized=rast)
         if stage == "before" and "qc_pass" in df and (~df["qc_pass"].astype(bool)).any():
             for i, g in enumerate(groups):
                 d = df[(df[gb].astype(str) == g) if gb else slice(None)]
@@ -269,10 +270,13 @@ def qc_violin(p, args, style):
                                 ax.hlines(val, i + 0.6, i + 1.4, colors="#c53030", linestyles="--", linewidth=1)
                         break
         ax.set_xticks(range(1, len(groups) + 1)); ax.set_xticklabels(groups, rotation=45 if len(groups) > 3 else 0, ha="right" if len(groups) > 3 else "center")
-        ax.set_title(lab, fontsize=float(style.get("font_size", 10)))
+        ax.set_title(lab, fontsize=float(style.get("font_size", 10))); ax.set_ylabel(lab)
+        if gb:
+            ax.set_xlabel(gb)
         if c == "total_counts":
             ax.set_yscale("log")
-    fig.suptitle(style.get("title") or f"QC metrics ({'before' if stage == 'before' else 'after'} filtering)", y=1.02)
+    if style.get("title") != " ":
+        fig.suptitle(style.get("title") or f"QC metrics, {'before' if stage == 'before' else 'after'} filtering ({len(df):,} cells)", y=1.02)
     fig.tight_layout()
     return fig
 
@@ -283,18 +287,19 @@ def qc_scatter(p, args, style):
     fig, axs = ST.new_fig(style)
     ax = axs[0, 0]
     v = df["pct_counts_mt"].values
-    order = np.argsort(v)
+    order = np.argsort(v); rast = bool(style.get("rasterize", True))
     sc_ = ax.scatter(df["total_counts"].values[order], df["n_genes_by_counts"].values[order], c=v[order], s=float(style.get("point_size") or 0) or 3,
-                     cmap=ST.cmap("viridis"), linewidths=0, rasterized=True, vmax=ST.lim(v, "p99"))
+                     alpha=float(style.get("alpha", 1.0)), cmap=ST.cmap(style.get("cmap", "reds")), linewidths=0, rasterized=rast,
+                     vmax=ST.lim(v, style.get("vmax", "p99")), vmin=ST.lim(v, style.get("vmin", "")))
     if stage == "before" and "qc_pass" in df:
         bad = ~df["qc_pass"].astype(bool).values
         ax.scatter(df["total_counts"].values[bad], df["n_genes_by_counts"].values[bad], s=8, facecolors="none", edgecolors="#c53030", linewidths=0.5,
-                   rasterized=True, label=f"removed ({bad.sum():,})")
+                   rasterized=rast, label=f"removed by QC ({bad.sum():,})")
         ax.legend(frameon=False, loc="lower right")
     ax.set_xscale("log"); ax.set_yscale("log")
     ax.set_xlabel("Counts per cell"); ax.set_ylabel("Genes per cell")
     cb = fig.colorbar(sc_, ax=ax, fraction=0.05, pad=0.02); cb.set_label("% mitochondrial"); cb.outline.set_visible(False)
-    _title(ax, style, f"Counts vs genes ({stage} filtering)")
+    _title(ax, style, f"Counts vs genes, {stage} filtering ({len(df):,} cells)")
     return fig
 
 
@@ -304,7 +309,7 @@ def doublet_hist(p, args, style):
         raise RuntimeError("Run doublet detection (step 3) with 'Remove predicted doublets' off, or look before removing.")
     fig, axs = ST.new_fig(style); ax = axs[0, 0]
     s = a.obs["doublet_score"].values
-    ax.hist(s, bins=60, color="#8a8a8a")
+    ax.hist(s, bins=60, color=ST.palette(style.get("palette", "scanpy"), 1)[0])
     t = a.uns.get("urso", {}).get("scrublet_threshold")
     if t and t == t:
         ax.axvline(t, color="#c53030", ls="--", lw=1); ax.text(t, ax.get_ylim()[1] * 0.95, f" threshold {t:.2f}", color="#c53030", va="top")
@@ -340,9 +345,9 @@ def hvg(p, args, style):
     x = v["means"] if "means" in v else np.asarray(a.X.mean(0)).ravel()
     y = v["variances_norm"] if "variances_norm" in v else (v["dispersions_norm"] if "dispersions_norm" in v else v.get("residual_variances"))
     fig, axs = ST.new_fig(style); ax = axs[0, 0]
-    hv = v["highly_variable"].values
-    ax.scatter(np.asarray(x)[~hv], np.asarray(y)[~hv], s=3, c="#bdbdbd", linewidths=0, rasterized=True, label="other genes")
-    ax.scatter(np.asarray(x)[hv], np.asarray(y)[hv], s=4, c="#cb181d", linewidths=0, rasterized=True, label=f"variable ({hv.sum():,})")
+    hv = v["highly_variable"].values; ps = float(style.get("point_size") or 0) or 3; al = float(style.get("alpha", 1.0)); rast = bool(style.get("rasterize", True))
+    ax.scatter(np.asarray(x)[~hv], np.asarray(y)[~hv], s=ps, c="#bdbdbd", alpha=al, linewidths=0, rasterized=rast, label="other genes")
+    ax.scatter(np.asarray(x)[hv], np.asarray(y)[hv], s=ps * 1.3, c="#cb181d", alpha=al, linewidths=0, rasterized=rast, label=f"variable ({hv.sum():,})")
     ax.set_xscale("log"); ax.set_xlabel("Mean expression"); ax.set_ylabel("Normalized variance")
     n = int(args.get("n_genes") or 15)
     yy = np.asarray(y, float); idx = np.argsort(np.where(hv, yy, -np.inf))[::-1][:n]
@@ -383,7 +388,7 @@ def pca_loadings(p, args, style):
         idx = np.r_[np.argsort(L)[:n], np.argsort(L)[::-1][:n][::-1]]
         ax.barh(range(len(idx)), L[idx], color=["#4f7cac" if L[i] < 0 else "#c0504d" for i in idx])
         ax.set_yticks(range(len(idx))); ax.set_yticklabels(a.var_names[idx], fontsize=float(style.get("font_size", 10)) * 0.75)
-        ax.set_title(f"PC{c}"); ax.axvline(0, color="black", lw=0.5)
+        ax.set_title(f"PC{c}"); ax.axvline(0, color="black", lw=0.5); ax.set_xlabel("Loading")
     fig.tight_layout()
     return fig
 
@@ -400,9 +405,12 @@ def cellcycle(p, args, style):
     cols = {"G1": "#4f7cac", "S": "#e69f00", "G2M": "#c0504d"}
     for ph in ("G1", "S", "G2M"):
         m = (a.obs["phase"] == ph).values
-        ax.scatter(a.obs["S_score"].values[m], a.obs["G2M_score"].values[m], s=3, c=cols[ph], label=ph, linewidths=0, rasterized=True)
-    ax.set_xlabel("S score"); ax.set_ylabel("G2M score"); ax.legend(frameon=False, markerscale=3); ax.set_title("Scores")
-    st = dict(style, colors={"phase": cols}, legend="right")
+        ax.scatter(a.obs["S_score"].values[m], a.obs["G2M_score"].values[m], s=float(style.get("point_size") or 0) or 3, c=cols[ph], label=ph,
+                   alpha=float(style.get("alpha", 1.0)), linewidths=0, rasterized=bool(style.get("rasterize", True)))
+    ax.set_xlabel("S score"); ax.set_ylabel("G2M score"); ax.set_title("Scores")
+    if style.get("legend", "right") != "none":
+        ax.legend(frameon=False, markerscale=3)
+    st = dict(style, colors={"phase": cols}, legend=style.get("legend", "right"))
     if has_before:
         embedding(p, dict(basis="X_umap_before_regress"), dict(st, legend="none"), ax=axs[0, 1], fig=fig, color="phase", title="Phase, before regression")
         embedding(p, dict(basis=basis), st, ax=axs[0, 2], fig=fig, color="phase", title="Phase, after regression")
@@ -426,7 +434,8 @@ def integration(p, args, style):
     for i, col in enumerate(colors2):
         for j, k in enumerate(keys):
             emb = "X_" + k[len("X_umap_"):]
-            embedding(p, dict(basis=k), dict(style, legend="right" if j == len(keys) - 1 else "none"), ax=axs[i, j], fig=fig, color=col,
+            lg = style.get("legend", "right"); lg = lg if j == len(keys) - 1 else ("on data" if lg in ("on data", "both") else "none")
+            embedding(p, dict(basis=k), dict(style, legend=lg), ax=axs[i, j], fig=fig, color=col,
                       title=f"{LABEL.get(emb, emb)}" + (f" · {col}" if nr > 1 else ""))
     fig.tight_layout()
     return fig
@@ -442,7 +451,7 @@ def scib(p, args, style):
     met = [c for c in df.columns if c not in agg]
     df = df.sort_values("Total", ascending=False)
     cols = met + agg
-    fig, axs = ST.new_fig(style, w=max(style["width"], 0.75 * len(cols) + 2.2), h=max(1.6, 0.5 * len(df) + 1.4)); ax = axs[0, 0]
+    fig, axs = ST.new_fig(style, w=max(style["width"], 0.75 * len(cols) + 2.2), h=max(style["height"] * 0.6, 0.5 * len(df) + 1.4)); ax = axs[0, 0]
     ax.set_xlim(-0.5, len(cols) - 0.5); ax.set_ylim(len(df) - 0.5, -0.9)
     cm = plt.get_cmap("YlGnBu")
     for j, c in enumerate(cols):
@@ -527,7 +536,7 @@ def clustree(p, args, style):
                     if w >= 0.1:
                         x0, y0 = pos[(i - 1, par)]; x1, y1 = pos[(i, c)]
                         ax.plot([x0, x1], [y0, y1], color="#555", alpha=0.25 + 0.6 * w, lw=0.5 + 3 * w, zorder=1)
-    cm = plt.get_cmap("viridis")
+    cm = ST.cmap(style.get("cmap", "reds"))
     for (i, c), (x, y) in pos.items():
         n = (a.obs[rkey(res[i])].astype(str) == c).sum()
         ax.scatter(x, y, s=20 + 600 * n / N, color=cm(i / max(1, len(res) - 1)), edgecolors="white", linewidths=0.6, zorder=2)
@@ -547,13 +556,13 @@ def umap_grid(p, args, style):
     if len(pick) > 12:
         step = math.ceil(len(pick) / 12); pick = pick[::step]
     nc = min(4, len(pick)); nr = math.ceil(len(pick) / nc)
-    fig, axs = ST.new_fig(style, w=3.0 * nc, h=3.0 * nr, nrows=nr, ncols=nc)
+    fig, axs = ST.new_fig(style, w=style["width"] * 0.55 * nc, h=style["height"] * 0.67 * nr, nrows=nr, ncols=nc)
     for k, r in enumerate(pick):
         ax = axs[k // nc, k % nc]
-        embedding(p, dict(basis="X_umap"), dict(style, legend="on data", axes="none", title=""), ax=ax, fig=fig, color=rkey(r),
+        embedding(p, dict(basis="X_umap"), dict(style, legend="none", title=""), ax=ax, fig=fig, color=rkey(r),
                   title=f"r = {r:g} · {a.obs[rkey(r)].nunique()} clusters", legend=False)
         _labels_on_data(ax, np.asarray(a.obsm["X_umap"]), a.obs[rkey(r)].astype(str).values, list(a.obs[rkey(r)].astype(str).unique()),
-                        dict(style, legend="on data", legend_size=7))
+                        dict(style, legend="on data"))
     for k in range(len(pick), nr * nc):
         axs[k // nc, k % nc].set_axis_off()
     fig.tight_layout()
@@ -599,11 +608,11 @@ def _sc_plot(p, args, style, fn):
     cats = list(a.obs[gb].cat.categories)
     a.uns[f"{gb}_colors"] = [ST.group_colors(style, cats, None, gb)[str(c)] for c in cats]
     kw = dict(groupby=gb, show=False)
-    cm = ST.cmap(style.get("cmap", "reds"))
+    cm = ST.cmap(style.get("cmap", "reds")); fs = (style["width"] * 1.4, style["height"])
     if fn == "dotplot":
-        obj = sc.pl.dotplot(a, genes, return_fig=True, cmap=cm, standard_scale="var" if args.get("scale", True) else None, **kw)
+        obj = sc.pl.dotplot(a, genes, return_fig=True, cmap=cm, figsize=fs, standard_scale="var" if args.get("scale", True) else None, **kw)
     elif fn == "matrixplot":
-        obj = sc.pl.matrixplot(a, genes, return_fig=True, cmap=cm, standard_scale="var" if args.get("scale", True) else None, **kw)
+        obj = sc.pl.matrixplot(a, genes, return_fig=True, cmap=cm, figsize=fs, standard_scale="var" if args.get("scale", True) else None, **kw)
     elif fn == "heatmap":
         flat = list(dict.fromkeys(g for v in (genes.values() if isinstance(genes, dict) else [genes]) for g in v))
         res = sc.pl.heatmap(a, genes if isinstance(genes, dict) else flat, cmap="RdBu_r" if args.get("scale", True) else cm,
@@ -613,7 +622,7 @@ def _sc_plot(p, args, style, fn):
         return fig
     elif fn == "violin":
         flat = genes if isinstance(genes, list) else list(dict.fromkeys(g for v in genes.values() for g in v))
-        res = sc.pl.stacked_violin(a, flat, return_fig=True, cmap=cm, **kw)
+        res = sc.pl.stacked_violin(a, flat, return_fig=True, cmap=cm, figsize=fs, **kw)
         obj = res
     obj.make_figure()
     fig = obj.fig
@@ -648,7 +657,8 @@ def marker_table(p, args, style):
     from ..steps.cluster import top_table
     t = top_table(df, n)
     lab = p.labels.get(args.get("label_col", ""), {}).get("map", {}) if args.get("label_col") else {}
-    fig, axs = ST.new_fig(style, w=max(style["width"], 0.95 * len(t.columns) + 0.5), h=0.28 * (n + 1) + 0.6); ax = axs[0, 0]
+    fig, axs = ST.new_fig(style, w=style["width"] * max(1.0, (0.95 * len(t.columns) + 0.5) / 5.5),
+                          h=style["height"] * max(0.5, (0.28 * (n + 1) + 0.6) / 4.5)); ax = axs[0, 0]
     ax.set_axis_off()
     hdr = [f"{c}\n{lab[c]}" if c in lab else str(c) for c in t.columns]
     tb = ax.table(cellText=t.values, colLabels=hdr, loc="center", cellLoc="center")
@@ -678,7 +688,8 @@ def composition(p, args, style):
     for c in frac.columns:
         ax.barh(frac.index, frac[c], left=left, color=cols[c], label=c, edgecolor="white", linewidth=0.3); left += frac[c].values
     ax.set_xlabel("% of cells"); ax.set_xlim(0, 100); ax.invert_yaxis()
-    _legend(ax, fig, list(frac.columns), cols, dict(style, legend="right"))
+    lg = style.get("legend", "right")
+    _legend(ax, fig, list(frac.columns), cols, dict(style, legend="none" if lg == "none" else "right"), ct.sum(axis=0).to_dict())
     _title(ax, style, f"{gb} per {split}")
     ct.to_csv(p.path("tables", f"composition_{gb}_by_{split}.csv"))
     return fig
@@ -694,7 +705,32 @@ def make(p, kind, args=None, style=None):
     if p.adata is None:
         raise RuntimeError("Open a data file first.")
     style = S.coerce_style(style if style is not None else p.style)
-    return MAKERS[kind](p, dict(args or {}), style)
+    fig = MAKERS[kind](p, dict(args or {}), style)
+    _finish(fig, kind, style)
+    return fig
+
+
+EMBEDDING_KINDS = {"embedding", "feature", "cellcycle", "integration", "umap_grid"}   # these handle axes and legends themselves
+OWN_TITLE = {"embedding", "feature", "qc_violin", "qc_scatter", "doublet_hist", "top_genes", "hvg", "elbow", "scib", "sweep", "clustree",
+             "marker_table", "composition"}
+
+
+def _finish(fig, kind, style):
+    """Style options that work the same way on every chart: axis labels, legend, legend font size, title."""
+    if kind not in EMBEDDING_KINDS:
+        for ax in fig.axes:
+            if not style.get("axis_labels", True):
+                ax.set_xlabel(""); ax.set_ylabel("")
+            lg = ax.get_legend()
+            if lg is not None:
+                if style.get("legend", "right") == "none":
+                    lg.remove()
+                else:
+                    for t in lg.get_texts():
+                        t.set_fontsize(float(style.get("legend_size", 9)))
+    t = style.get("title") or ""
+    if kind not in OWN_TITLE and t.strip():
+        fig.suptitle(t, y=1.02)
 
 
 def auto_title(p, kind, args):

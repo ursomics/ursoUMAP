@@ -1294,10 +1294,11 @@ class Main(QMainWindow):
         kc.setCurrentIndex(kc.findData(kind)); cv.addWidget(kc)
         self.arg_box = QVBoxLayout(); cv.addLayout(self.arg_box); lv.addWidget(c)
         groups = list(dict.fromkeys(f["group"] for f in S.STYLE_FIELDS))
-        self.style_forms = []; scols = 2 if self.fontMetrics().averageCharWidth() < 9 else 1   # one column with large text, so the preview stays big
+        self.style_forms = []; self.style_cards = []; scols = 2 if self.fontMetrics().averageCharWidth() < 9 else 1   # one column with large text, so the preview stays big
         for g in groups:
             c, cv = card(g, S.SECTION_HELP.get(g))
             f = Form([x for x in S.STYLE_FIELDS if x["group"] == g], self.style, ncols=scols); f.changed.connect(self._studio_changed); self.style_forms.append(f); cv.addWidget(f)
+            self.style_cards.append((c, f))
             if g == "Colors":
                 self.color_box = QGridLayout(); cv.addLayout(self.color_box)
             lv.addWidget(c)
@@ -1366,10 +1367,26 @@ class Main(QMainWindow):
             if n == "split":
                 w = QComboBox(); w.addItems([""] + self.obs_cols()); w.setCurrentText(args.get("split", sk if kind == "composition" else "") or "")
                 w.currentTextChanged.connect(self._args_changed); add("Split by", "split", w)
+            if n == "top_n":
+                lab_, dflt = S.TOP_N.get(kind, ("Number of genes", 20))
+                w = QSpinBox(); w.setRange(1, 100); w.setValue(int(args.get("n_genes", dflt))); w.valueChanged.connect(self._args_changed); add(lab_, "n_genes", w)
+            if n == "stage" and not p.status().get("qc", {}).get("done"):
+                self.arg_box.addWidget(dim("Before / after filtering can be chosen once Quality control has run.")); continue
             if n == "stage":
                 w = QComboBox(); w.addItem("Before filtering", "before"); w.addItem("After filtering", "after"); w.setCurrentIndex(1 if args.get("stage") == "after" else 0)
                 w.currentIndexChanged.connect(self._args_changed); add("Filtering stage", "stage", w)
+        self._style_scope(kind)
         self._args_changed(draw=False)
+
+    def _style_scope(self, kind):
+        """Show only the style options this figure uses (each of them changes it)."""
+        use = S.STYLE_FOR.get(kind, set(S.STYLE_DEFAULTS))
+        for c, f in getattr(self, "style_cards", []):
+            anyv = False
+            for key, box in f.rows.items():
+                ok = key in use; f.vis[key] = ok; box.setVisible(ok); anyv |= ok
+            f._relayout(force=True); c.setVisible(anyv)
+        self._colors_on = "colors" in use
 
     def _args_changed(self, *_, draw=True):
         kind, _ = self.studio_plot; a = {}
@@ -1397,7 +1414,7 @@ class Main(QMainWindow):
             if it.widget():
                 it.widget().deleteLater()
         kind, a = self.studio_plot; col = a.get("color") or a.get("groupby")
-        if not col or col not in self.p.adata.obs or col not in self.obs_cols():
+        if not getattr(self, "_colors_on", True) or not col or col not in self.p.adata.obs or col not in self.obs_cols():
             return
         from ..plots import style as STY
         cats = [c["name"] for c in self.p.categories(col)][:120]

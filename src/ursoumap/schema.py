@@ -231,10 +231,10 @@ PLOT_KINDS = [
     dict(key="qc_violin", label="QC violins", needs=["groupby", "stage"], after="data"),
     dict(key="qc_scatter", label="QC scatter (counts vs genes)", needs=["stage"], after="data"),
     dict(key="doublet_hist", label="Doublet score histogram", needs=[], after="doublets"),
-    dict(key="top_genes", label="Highest expressed genes", needs=[], after="data"),
-    dict(key="hvg", label="Variable genes", needs=[], after="normalize"),
+    dict(key="top_genes", label="Highest expressed genes", needs=["top_n"], after="data"),
+    dict(key="hvg", label="Variable genes", needs=["top_n"], after="normalize"),
     dict(key="elbow", label="PCA elbow plot", needs=[], after="reduce"),
-    dict(key="pca_loadings", label="PCA loadings", needs=[], after="reduce"),
+    dict(key="pca_loadings", label="PCA loadings", needs=["top_n"], after="reduce"),
     dict(key="cellcycle", label="Cell-cycle scores", needs=["basis"], after="cellcycle"),
     dict(key="integration", label="Integration before / after", needs=["color"], after="integrate"),
     dict(key="scib", label="scIB benchmark table", needs=[], after="integrate"),
@@ -249,6 +249,37 @@ PLOT_KINDS = [
     dict(key="composition", label="Cell-type composition per sample", needs=["groupby", "split"], after="cluster"),
 ]
 PLOT = {p["key"]: p for p in PLOT_KINDS}
+
+# "top_n" option per figure: (label, default)
+TOP_N = {"top_genes": ("Number of genes", 20), "hvg": ("Genes to name on the plot", 15), "pca_loadings": ("Genes per side", 10)}
+
+# Which Plot-studio style options each figure uses; the studio shows only these (every one changes the figure).
+_OUT = {"fmt", "dpi", "width", "height", "transparent", "font_size", "font", "title"}
+_PTS = {"point_size", "alpha", "order", "edge", "edge_color", "edge_width", "outline", "outline_color", "rasterize"}
+_CAT = {"palette", "colors", "na_color"}
+_NUM = {"cmap", "vmax", "vmin"}
+_EMB_AXES = {"axes", "arrow_len", "axis_labels"}
+_LEG = {"legend", "legend_size", "legend_cols", "show_counts", "label_outline"}
+STYLE_FOR = {
+    "embedding": _OUT | _PTS | _CAT | _NUM | _EMB_AXES | _LEG,
+    "feature": _OUT | _PTS | _NUM | _EMB_AXES | {"legend", "legend_size"},
+    "cellcycle": _OUT | _PTS | _EMB_AXES | {"legend", "legend_size"},
+    "integration": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | _LEG,
+    "umap_grid": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | {"legend_size", "label_outline"},
+    "qc_violin": _OUT | {"palette", "colors", "point_size", "alpha", "rasterize", "axis_labels"},
+    "qc_scatter": _OUT | {"point_size", "alpha", "rasterize", "cmap", "vmax", "vmin", "axis_labels", "legend", "legend_size"},
+    "doublet_hist": _OUT | {"palette", "axis_labels"},
+    "top_genes": _OUT | {"palette", "axis_labels"},
+    "hvg": _OUT | {"point_size", "alpha", "rasterize", "axis_labels", "legend", "legend_size"},
+    "elbow": _OUT | {"axis_labels", "legend", "legend_size"},
+    "pca_loadings": _OUT | {"axis_labels"},
+    "scib": _OUT,
+    "sweep": _OUT | {"axis_labels"},
+    "clustree": _OUT | {"cmap", "axis_labels"},
+    "dotplot": _OUT | {"cmap"}, "matrixplot": _OUT | {"cmap"}, "heatmap": _OUT, "violin": _OUT | {"cmap"},
+    "marker_table": _OUT | {"palette", "colors"},
+    "composition": _OUT | {"palette", "colors", "axis_labels", "legend", "legend_size", "legend_cols", "show_counts"},
+}
 
 
 def defaults(step: str) -> dict:
