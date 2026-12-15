@@ -1,0 +1,115 @@
+# ursoUMAP
+
+**From a Scanpy `.h5ad` or Seurat `.rds` to QC'd, integrated and clustered single-cell data, with cluster markers for annotation, publication figures and a PPTX report.**
+A desktop app, a web UI and a command line, laid out like [ursoDATA](https://github.com/ursomics/ursoDATA). MIT licence.
+
+```
+.h5ad / .rds ─► QC ─► ambient RNA & doublets ─► normalize + HVG ─► PCA & UMAP ─► cell cycle ─► Harmony / scVI (+ scIB) ─► Leiden sweep ─► markers
+                                                                                                                                          │
+         cluster labels (typed by hand, or a cluster,cell_type CSV/TSV from ursoTYPE) ◄── markers_*.csv/tsv + annotation_template_*.csv ◄──┘
+                                                                                                                                          │
+                              Plot studio (PNG / PDF / SVG) ─► PPTX report        subset & recluster (branches)        final .h5ad (+ .rds)
+```
+
+<p align="center">
+<img src="docs/images/desktop-clustering.png" alt="ursoUMAP desktop app" width="49%"> <img src="docs/images/web-plot-studio.png" alt="ursoUMAP web UI, plot studio" width="49%">
+</p>
+
+## What it does
+
+| Step | Details |
+|---|---|
+| **1 Data** | `.h5ad` (Scanpy, e.g. from ursoDATA), `.rds` (Seurat v5 or v4, read through R), 10x `.h5`, `.loom`. Finds the raw counts (`layers['counts']`, `.raw`, or `X`) and the sample column. Raw counts are kept in `layers['counts']` through every step. |
+| **2 Quality control** | Scanpy or Seurat engine. Counts, genes, % mitochondrial / ribosomal / hemoglobin. Automatic thresholds (median ± n×MAD, per sample) or fixed numbers. Before/after violins and scatter, `qc_summary.csv`, per-cell reasons in `qc_all_cells.csv`. |
+| **3 Ambient RNA & doublets** | Scrublet (Python), scDblFinder, SoupX, decontX (R), CellBender output. Remove doublets or only flag them. |
+| **4 Normalize & HVG** | Total-count + log1p (or Pearson residuals), HVG per sample then combined, leave out MT / ribo / Hb / cell-cycle genes. |
+| **5 PCA & UMAP** | Elbow plot with a suggested number of PCs (where an extra PC adds < 0.1 % variance, capped at 90 % cumulative) and a plain-language note on what UMAP is (and isn't) for. Scanpy or Seurat engine. |
+| **6 Cell cycle** | S / G2M scores and phase (Tirosh genes, human or mouse); optional regression of scores, counts or % MT. |
+| **7 Integration** | Harmony, scVI, Harmony in R; the unintegrated PCA is kept as baseline. **scIB benchmark** (bio conservation + batch correction) picks the best integrated method, or you choose. |
+| **8 Clustering** | Leiden (or Seurat Louvain) **resolution sweep** with silhouette, stability (ARI between neighbouring resolutions), tiny-cluster count and a clustree plot. A suggested resolution, which you can override. |
+| **9 Markers & cluster labels** | Wilcoxon / t-test / logistic regression. Exports `markers_<group>.csv` and `.tsv`, a top-N table and `annotation_template_<group>.csv` (cluster, n_cells, top_markers, empty `cell_type`). Type labels by hand, paste from Excel, or import a `cluster,cell_type` CSV/TSV (e.g. from **ursoTYPE**). ursoUMAP does not annotate by itself. |
+| **10 Plot studio** | 21 plot types (UMAP/embedding, feature, violin, dotplot, matrixplot, heatmap, QC, elbow, loadings, cell cycle, integration, scIB, sweep, clustree, composition, marker table …). DPI, size, font, point size, opacity, edges, outline, palette and per-cluster colours, colour map and limits, axes (arrows / full / frame / none), legend on the side or on the data, title, cell counts. PNG, PDF or SVG. |
+| **11 Report & export** | Pick and order saved figures; the PPTX has a title slide, data summary, settings, one slide per figure with its caption, and marker-table slides. Export `.h5ad` (and Seurat `.rds`). |
+| **12 Subset & recluster** | Pick clusters / cell types, write a rule, or lasso cells on the UMAP (web). A branch re-runs normalize → markers on those cells with its own figures and report; copy its labels back to the main project. |
+
+Each step saves a checkpoint, so you can go back, change a setting and re-run from there; later steps are marked out of date.
+
+## Install from source
+
+You need [Miniforge](https://github.com/conda-forge/miniforge) (conda/mamba).
+
+```bash
+cd ~/Projects/ursoSOFT/ursoUMAP_git
+conda env create -f environment.yml      # Mac / Windows / Linux
+conda activate ursoumap
+um tools                                 # shows which optional tools (scVI, R, Seurat, scDblFinder …) were found
+```
+
+| Environment file | What you get | Best for |
+|---|---|---|
+| `environment.yml` | Python 3.12, Scanpy, Harmony, scIB metrics, plots, PPTX, web UI, desktop app (PySide6). | Laptops |
+| `environment-full.yml` | All of the above plus scVI and R with Seurat 5, scDblFinder, SoupX, decontX and harmony. | Workstations / servers, or for the Seurat path |
+
+Missing tools can also be installed from the app (**This machine** list in the sidebar). The R path uses the `Rscript` on your PATH, or the one in `URSO_RSCRIPT`.
+
+## Use it
+
+```bash
+um desktop    # desktop app (Qt)
+um web        # web UI at http://127.0.0.1:8766  (ursoDATA uses 8765, so both can run)
+um demo       # synthetic PBMC-like data → full run → figures → PPTX, in ~1 minute
+```
+
+**Command line:**
+
+```bash
+um run data.h5ad -o results --report                       # every step with defaults, standard figures and the PPTX
+um run data.rds -o results --set qc.engine=seurat --set integrate.methods='["harmony","scvi"]'
+um options qc                                              # every setting of a step
+um run results --steps cluster,markers --set cluster.resolution=0.6
+um labels results ursotype_labels.tsv --column cell_type   # cluster,cell_type table from ursoTYPE
+um subset results --name T_cells --groupby cell_type --groups "CD4 T,CD8 T" --run
+um figure results embedding --args '{"color":"cell_type"}'
+um report results
+um export results --rds
+```
+
+**Python:**
+
+```python
+from ursoumap.project import Project
+p = Project("results", name="study1")
+p.params["data"]["path"] = "data.h5ad"
+p.run_all()
+p.adata            # AnnData with QC, doublets, phases, embeddings, leiden, markers
+```
+
+## Output folder
+
+```
+results/
+  project.json                 settings and status (re-open in the app, or `um run results`)
+  checkpoints/                 one .h5ad per step
+  tables/                      qc_*, scib_benchmark, cluster_sweep, markers_<group>.csv/.tsv, annotation_template_<group>.csv/.tsv, labels_<col>.csv
+  figures/                     saved figures (PNG / PDF / SVG)
+  report/<name>_report.pptx    PPTX report
+  branches/<name>/             subset & recluster projects (same layout)
+  <name>_final.h5ad / .rds     from Export
+```
+
+## Status and limits (v0.1)
+
+* Tested with synthetic data: pytest (24 tests: every step, figures, labels import, report, branches, web API, desktop pages), the Seurat path with Seurat 5 / scDblFinder / decontX / harmony, the web UI in a headless browser and the desktop app offscreen. Not yet run on a large real dataset.
+* scVI is slow without a GPU or Apple Silicon (MPS). The scIB benchmark subsamples to 60,000 cells.
+* No packaged `.dmg` / `.exe` yet; run from source.
+
+## Development
+
+```bash
+conda activate ursoumap
+pip install -e ".[dev]" && pytest -q
+```
+
+Project layout: `src/ursoumap/` (`schema.py` = every step's settings, `steps/` analysis, `plots/`, `report/`, `qt/` desktop app, `web/` web UI, `R/urso.R` Seurat bridge), `tests/`, `docs/`.
+
+© 2026 Ursus (@ursomics) · MIT licence

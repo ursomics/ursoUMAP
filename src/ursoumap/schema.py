@@ -1,0 +1,291 @@
+"""The options of every step, in one place.
+
+The web UI, the desktop app and the CLI all build their forms and defaults from STEPS below, so a new option only needs
+to be added here (and used in the step's code).
+
+Field types: int, float, bool, choice, text, obs (a column of the cell metadata), obs_multi, genes (comma list), file.
+`when` shows a field only if another field of the same step has one of the given values.
+"""
+from __future__ import annotations
+import copy
+
+F = dict  # a field
+
+
+def ch(*pairs):
+    return [list(p) if isinstance(p, (list, tuple)) else [p, p] for p in pairs]
+
+
+STEPS = [
+    dict(key="data", n=1, title="Data", sub="Open an .h5ad or .rds file",
+         intro="Start from a Scanpy/AnnData .h5ad or a Seurat .rds (for example the files ursoDATA writes). Raw counts are kept in a "
+               "'counts' layer through every step, so you can always go back and re-run a step with other settings.",
+         fields=[
+             F(key="path", label="Input file", type="file", default="", help=".h5ad (Scanpy/AnnData) or .rds (Seurat v4/v5). .rds needs R with Seurat."),
+             F(key="counts_layer", label="Raw counts are in", type="choice", default="auto",
+               choices=ch(("auto", "Find them automatically"), ("X", "X (the main matrix)"), ("counts", "layer 'counts'"), ("raw", ".raw")),
+               help="Auto looks for a 'counts' layer, then .raw, then X if it holds whole numbers."),
+             F(key="sample_key", label="Sample column", type="obs", default="", help="Cell metadata column that names the sample. Leave empty if there is one sample."),
+             F(key="species", label="Species", type="choice", default="auto",
+               choices=ch(("auto", "Guess from gene names"), ("human", "Human"), ("mouse", "Mouse"), ("other", "Other")),
+               help="Used for mitochondrial / ribosomal / hemoglobin genes and cell-cycle gene lists."),
+             F(key="name", label="Project name", type="text", default="project"),
+             F(key="outdir", label="Output folder", type="dir", default="ursoumap_out", help="Figures, tables, report and checkpoints go here."),
+             F(key="checkpoints", label="Save a checkpoint after every step", type="bool", default=True,
+               help="One .h5ad per step in checkpoints/. Lets you reopen the project later at any step. Uses disk space."),
+         ]),
+    dict(key="qc", n=2, title="Quality control", sub="Filter low-quality cells and genes",
+         intro="Each cell gets the number of genes, the number of counts and the percentage of mitochondrial, ribosomal and hemoglobin reads. "
+               "MAD mode removes cells that are far from the median of their own sample (outliers), which adapts to each dataset. "
+               "Fixed mode uses the numbers you type.",
+         fields=[
+             F(key="engine", label="Engine", type="choice", default="scanpy", choices=ch(("scanpy", "Scanpy"), ("seurat", "Seurat (R)")),
+               help="Same metrics and filters either way; Seurat runs PercentageFeatureSet and subset() in R."),
+             F(key="mode", label="Thresholds", type="choice", default="mad",
+               choices=ch(("mad", "Automatic (median ± n × MAD, per sample)"), ("fixed", "Fixed numbers"))),
+             F(key="nmads", label="MADs for counts and genes", type="float", default=5, min=1, max=10, step=0.5, when={"mode": ["mad"]},
+               help="5 is lenient (the scverse best-practice default); 3 is strict."),
+             F(key="nmads_mt", label="MADs for % mitochondrial", type="float", default=3, min=1, max=10, step=0.5, when={"mode": ["mad"]}),
+             F(key="min_genes", label="Min genes per cell", type="int", default=200, min=0, max=10000),
+             F(key="max_genes", label="Max genes per cell", type="int", default=0, min=0, max=100000, when={"mode": ["fixed"]}, help="0 = no limit"),
+             F(key="min_counts", label="Min counts per cell", type="int", default=0, min=0, max=1000000, when={"mode": ["fixed"]}),
+             F(key="max_counts", label="Max counts per cell", type="int", default=0, min=0, max=10000000, when={"mode": ["fixed"]}, help="0 = no limit"),
+             F(key="max_pct_mt", label="Max % mitochondrial", type="float", default=20, min=0, max=100, step=1,
+               help="Hard upper limit in both modes. Use 100 to switch off. Typical: 10–20 for cells, 5 for nuclei."),
+             F(key="max_pct_hb", label="Max % hemoglobin", type="float", default=100, min=0, max=100, step=1, help="Removes red-blood-cell contamination. 100 = off."),
+             F(key="min_cells", label="Keep genes found in at least n cells", type="int", default=3, min=0, max=1000),
+             F(key="per_sample", label="Compute thresholds per sample", type="bool", default=True, when={"mode": ["mad"]}),
+         ]),
+    dict(key="doublets", n=3, title="Ambient RNA & doublets", sub="Background RNA, doublet calls",
+         intro="Ambient RNA is free RNA in the droplet soup that ends up in every cell. Doublets are two cells captured in one droplet. "
+               "Scanpy path: Scrublet (and CellBender if you have the raw matrix). Seurat/R path: scDblFinder for doublets, SoupX or decontX for ambient RNA.",
+         fields=[
+             F(key="ambient", label="Ambient RNA removal", type="choice", default="none",
+               choices=ch(("none", "None"), ("decontx", "decontX (R, needs no raw matrix)"), ("soupx", "SoupX (R, needs the raw matrix)"),
+                          ("cellbender", "CellBender (needs raw .h5, slow without a GPU)"))),
+             F(key="raw_path", label="Raw (unfiltered) matrix", type="file", default="", when={"ambient": ["soupx", "cellbender"]},
+               help="Cell Ranger raw_feature_bc_matrix.h5 (or folder). For several samples, a folder with one <sample>.h5 per sample."),
+             F(key="doublet_method", label="Doublet detection", type="choice", default="scrublet",
+               choices=ch(("scrublet", "Scrublet (Scanpy)"), ("scdblfinder", "scDblFinder (R)"), ("none", "None"))),
+             F(key="expected_rate", label="Expected doublet rate", type="float", default=0.06, min=0, max=0.5, step=0.01,
+               help="10x: about 0.8% per 1,000 cells recovered. 0.06 suits ~7,500 cells per sample."),
+             F(key="remove", label="Remove predicted doublets", type="bool", default=True,
+               help="Off = keep them and only add 'doublet_score' and 'predicted_doublet' to the cell metadata, so you can look first."),
+         ]),
+    dict(key="normalize", n=4, title="Normalize & variable genes", sub="Normalization, highly variable genes",
+         intro="Counts are scaled so every cell has the same total, then log-transformed (log1p). Highly variable genes (HVGs) are the genes "
+               "that differ most between cells; PCA uses only these. Raw counts stay in layers['counts'].",
+         fields=[
+             F(key="method", label="Normalization", type="choice", default="log1p",
+               choices=ch(("log1p", "Total-count + log1p (standard)"), ("pearson", "Analytic Pearson residuals"))),
+             F(key="target_sum", label="Counts per cell after scaling", type="int", default=10000, min=0, max=1000000, when={"method": ["log1p"]},
+               help="10,000 matches Seurat's NormalizeData. 0 = median of all cells."),
+             F(key="hvg_flavor", label="HVG method", type="choice", default="seurat_v3",
+               choices=ch(("seurat_v3", "seurat_v3 (on raw counts, recommended)"), ("seurat", "seurat (on log data)"),
+                          ("cell_ranger", "cell_ranger"), ("pearson_residuals", "Pearson residuals"))),
+             F(key="n_top_genes", label="Number of variable genes", type="int", default=2000, min=200, max=20000, step=100),
+             F(key="batch_aware", label="Pick HVGs per sample, then combine", type="bool", default=True,
+               help="Avoids picking genes that only differ between samples. Uses the sample column from step 1."),
+             F(key="exclude", label="Leave out of HVGs", type="choice_multi", default=["mt", "ribo"],
+               choices=ch(("mt", "Mitochondrial"), ("ribo", "Ribosomal"), ("hb", "Hemoglobin"), ("cc", "Cell-cycle genes"))),
+         ]),
+    dict(key="reduce", n=5, title="PCA & UMAP", sub="Components, neighbors, embedding",
+         intro="PCA compresses the variable genes into a few dozen components that hold most of the biological signal; clustering and UMAP "
+               "work on these. Look at the elbow plot: the curve flattens where extra components add mostly noise. ursoUMAP suggests a number "
+               "(where adding a PC explains less than 0.1% more variance, or 90% of cumulative variance in the top 50) but you decide. "
+               "UMAP is a 2-D picture of the neighbor graph, for looking at the data. Clusters that are near each other are similar, but "
+               "distances between far-apart clusters and cluster sizes in UMAP should not be read literally.",
+         fields=[
+             F(key="scale", label="Scale genes (unit variance, clip at 10)", type="bool", default=True,
+               help="Same as Seurat ScaleData. Done on the variable genes only, on a copy, so the data in X stays as it is."),
+             F(key="n_pcs_compute", label="PCs to compute", type="int", default=50, min=10, max=200),
+             F(key="n_pcs", label="PCs to use", type="int", default=0, min=0, max=200, help="0 = use the suggested number (shown after the first run)."),
+             F(key="n_neighbors", label="Neighbors", type="int", default=15, min=2, max=200, help="More neighbors = more global structure, smoother UMAP."),
+             F(key="min_dist", label="UMAP min_dist", type="float", default=0.3, min=0.0, max=1.0, step=0.05, help="Smaller = tighter clumps."),
+             F(key="spread", label="UMAP spread", type="float", default=1.0, min=0.1, max=5.0, step=0.1),
+             F(key="seed", label="Random seed", type="int", default=0, min=0, max=999999),
+             F(key="engine", label="Engine", type="choice", default="scanpy", choices=ch(("scanpy", "Scanpy"), ("seurat", "Seurat (R): RunPCA, RunUMAP"))),
+         ]),
+    dict(key="cellcycle", n=6, title="Cell cycle & technical effects", sub="S / G2M scores, regress out",
+         intro="Each cell is scored for S-phase and G2/M genes (Tirosh et al. 2016 lists). If cells split by cell-cycle phase instead of cell type, "
+               "regress the scores out. You can also regress out total counts or % mitochondrial. Regression changes only the scaled copy used "
+               "for PCA; PCA, neighbors and UMAP are then re-run.",
+         fields=[
+             F(key="score", label="Score cell cycle", type="bool", default=True),
+             F(key="regress", label="Regress out", type="choice_multi", default=[],
+               choices=ch(("cc", "S and G2M scores"), ("cc_diff", "S − G2M difference (keeps cycling vs not cycling)"),
+                          ("total_counts", "Total counts"), ("pct_counts_mt", "% mitochondrial"))),
+         ]),
+    dict(key="integrate", n=7, title="Integration", sub="Harmony, scVI, scIB benchmark",
+         intro="If samples were processed in batches, the same cell type can land in different places for each batch. Integration removes "
+               "these batch effects. Unintegrated PCA is always kept as the baseline. The scIB benchmark scores each result for batch removal "
+               "and for keeping biology, and recommends the best overall.",
+         fields=[
+             F(key="batch_key", label="Batch column", type="obs", default="", help="Usually sample, donor or sequencing run. Empty = the sample column."),
+             F(key="methods", label="Methods", type="choice_multi", default=["harmony"],
+               choices=ch(("harmony", "Harmony (fast, CPU)"), ("scvi", "scVI (deep learning; GPU or Apple Silicon recommended)"),
+                          ("harmony_r", "Harmony in Seurat (R)"))),
+             F(key="scvi_latent", label="scVI latent dimensions", type="int", default=30, min=5, max=100, when={"methods": ["scvi"]}),
+             F(key="scvi_epochs", label="scVI max epochs", type="int", default=0, min=0, max=1000, when={"methods": ["scvi"]},
+               help="0 = scvi-tools picks (about 400 for 10,000 cells, fewer for more)."),
+             F(key="benchmark", label="Run scIB benchmark", type="bool", default=True),
+             F(key="label_key", label="Cell labels for the benchmark", type="obs", default="",
+               help="A cell-type column. Empty = a quick Leiden clustering of the unintegrated data is used as labels."),
+             F(key="use", label="Use for clustering", type="choice", default="best",
+               choices=ch(("best", "Best scIB total score (integrated methods)"), ("X_pca", "Unintegrated PCA"), ("X_harmony", "Harmony"), ("X_scVI", "scVI"))),
+         ]),
+    dict(key="cluster", n=8, title="Clustering", sub="Leiden, resolution sweep",
+         intro="Leiden finds groups of cells that are well connected in the neighbor graph. The resolution sets how many groups you get. "
+               "The sweep runs several resolutions and shows the number of clusters, the silhouette score (higher = better separated), how "
+               "stable clusters are from one resolution to the next (ARI), and a cluster tree of how clusters split. Pick the lowest "
+               "resolution that separates the cell types you care about.",
+         fields=[
+             F(key="res_min", label="Sweep from", type="float", default=0.1, min=0.01, max=5, step=0.05),
+             F(key="res_max", label="Sweep to", type="float", default=2.0, min=0.05, max=10, step=0.1),
+             F(key="res_step", label="Step", type="float", default=0.1, min=0.01, max=2, step=0.05),
+             F(key="resolution", label="Resolution to use", type="float", default=0, min=0, max=10, step=0.05,
+               help="0 = suggest one from the sweep (highest silhouette among stable resolutions)."),
+             F(key="seed", label="Random seed", type="int", default=0, min=0, max=999999),
+             F(key="engine", label="Engine", type="choice", default="scanpy", choices=ch(("scanpy", "Scanpy Leiden"), ("seurat", "Seurat FindClusters (R)"))),
+         ]),
+    dict(key="markers", n=9, title="Markers & cluster labels", sub="Marker export, editable labels",
+         intro="Marker genes are tested for each cluster against all other cells and exported as CSV and TSV for annotation tools such as "
+               "ursoTYPE. ursoUMAP does not annotate cells itself: type a label next to each cluster, or import a cluster,cell_type "
+               "CSV/TSV (for example ursoTYPE's result), and the labels become a cell metadata column you can plot.",
+         fields=[
+             F(key="groupby", label="Group by", type="obs", default="leiden"),
+             F(key="method", label="Test", type="choice", default="wilcoxon",
+               choices=ch(("wilcoxon", "Wilcoxon rank-sum"), ("t-test_overestim_var", "t-test (overestimated variance)"), ("t-test", "t-test"),
+                          ("logreg", "Logistic regression"), ("seurat", "Seurat FindAllMarkers (R)"))),
+             F(key="min_logfc", label="Min log2 fold change", type="float", default=0.25, min=0, max=10, step=0.05),
+             F(key="min_pct", label="Min fraction of cells expressing (in cluster)", type="float", default=0.1, min=0, max=1, step=0.05),
+             F(key="max_padj", label="Max adjusted p-value", type="float", default=0.05, min=0, max=1, step=0.01),
+             F(key="only_pos", label="Only up-regulated genes", type="bool", default=True),
+             F(key="top_n", label="Top genes per cluster (tables, report)", type="int", default=10, min=1, max=200),
+         ]),
+]
+
+STEP_KEYS = [s["key"] for s in STEPS]
+STEP = {s["key"]: s for s in STEPS}
+
+# pages after the analysis steps (no fields of their own here)
+EXTRA_PAGES = [
+    dict(key="plots", n=10, title="Plot studio", sub="Figures, colors, export"),
+    dict(key="report", n=11, title="Report & export", sub="PPTX, tables, objects"),
+    dict(key="subset", n=12, title="Subset & recluster", sub="Branches"),
+]
+
+# ------------------------------------------------------------------------- plot style (Plot studio)
+STYLE_FIELDS = [
+    F(key="fmt", label="Format", type="choice_multi", default=["png"], choices=ch(("png", "PNG"), ("pdf", "PDF"), ("svg", "SVG")), group="Output"),
+    F(key="dpi", label="Resolution (DPI)", type="int", default=300, min=72, max=1200, step=50, group="Output"),
+    F(key="width", label="Width (inches)", type="float", default=5.5, min=1, max=30, step=0.5, group="Output"),
+    F(key="height", label="Height (inches)", type="float", default=4.5, min=1, max=30, step=0.5, group="Output"),
+    F(key="transparent", label="Transparent background", type="bool", default=False, group="Output"),
+    F(key="rasterize", label="Rasterize points in PDF/SVG", type="bool", default=True, group="Output",
+      help="Keeps PDFs small and fast; text and axes stay vector."),
+    F(key="font_size", label="Font size", type="float", default=10, min=4, max=40, step=1, group="Output"),
+    F(key="font", label="Font", type="choice", default="Arial", choices=ch("Arial", "Helvetica", "DejaVu Sans", "Liberation Sans", "Times New Roman"), group="Output"),
+    F(key="point_size", label="Point size", type="float", default=0, min=0, max=200, step=0.5, group="Points", help="0 = automatic (smaller for more cells)."),
+    F(key="alpha", label="Opacity", type="float", default=1.0, min=0.05, max=1, step=0.05, group="Points"),
+    F(key="order", label="Draw order", type="choice", default="random", choices=ch(("random", "Random (no group hides another)"), ("group", "By group"), ("value", "High values on top")), group="Points"),
+    F(key="edge", label="Point edges", type="bool", default=False, group="Points"),
+    F(key="edge_color", label="Edge color", type="color", default="#000000", group="Points"),
+    F(key="edge_width", label="Edge width", type="float", default=0.2, min=0, max=5, step=0.05, group="Points"),
+    F(key="outline", label="Outline around all cells", type="bool", default=False, group="Points", help="Black and white ring around the cloud of points (Scanpy add_outline)."),
+    F(key="outline_color", label="Outline color", type="color", default="#000000", group="Points"),
+    F(key="palette", label="Palette", type="choice", default="scanpy",
+      choices=ch(("scanpy", "Scanpy default"), ("tab20", "tab20"), ("okabe", "Okabe-Ito (colorblind-safe)"), ("set1", "Set1"), ("set2", "Set2"),
+                 ("dark2", "Dark2"), ("paired", "Paired"), ("glasbey", "Glasbey (many clusters)"), ("ursus", "ursus (warm)")), group="Colors"),
+    F(key="colors", label="Colors per group", type="colormap", default={}, group="Colors", help="Click a group to give it its own color."),
+    F(key="cmap", label="Expression color map", type="choice", default="reds",
+      choices=ch(("reds", "Grey → red"), ("viridis", "viridis"), ("magma", "magma"), ("plasma", "plasma"), ("Blues", "Blues"), ("RdBu_r", "Blue-white-red"),
+                 ("YlOrRd", "Yellow-orange-red"), ("Spectral_r", "Spectral")), group="Colors"),
+    F(key="vmax", label="Color max (quantile, e.g. p99)", type="text", default="p99", group="Colors", help="A number, or pNN for a percentile. Empty = max."),
+    F(key="vmin", label="Color min", type="text", default="", group="Colors"),
+    F(key="na_color", label="Missing / background color", type="color", default="#d9d9d9", group="Colors"),
+    F(key="axes", label="Axes", type="choice", default="arrows",
+      choices=ch(("arrows", "Small corner arrows (UMAP1 → / UMAP2 ↑)"), ("full", "Full axes with ticks"), ("frame", "Frame only"), ("none", "None")), group="Axes"),
+    F(key="arrow_len", label="Arrow length (fraction of plot)", type="float", default=0.18, min=0.05, max=0.5, step=0.01, group="Axes"),
+    F(key="axis_labels", label="Axis labels", type="bool", default=True, group="Axes"),
+    F(key="legend", label="Legend", type="choice", default="right", choices=ch(("right", "Right"), ("on data", "On the clusters"), ("both", "Both"), ("none", "None")), group="Labels"),
+    F(key="legend_size", label="Legend / label font size", type="float", default=9, min=4, max=40, step=1, group="Labels"),
+    F(key="label_outline", label="White outline on labels", type="bool", default=True, group="Labels"),
+    F(key="legend_cols", label="Legend columns", type="int", default=0, min=0, max=10, group="Labels", help="0 = automatic"),
+    F(key="title", label="Title", type="text", default="", group="Labels", help="Empty = automatic. A single space hides it."),
+    F(key="show_counts", label="Show cell counts in legend", type="bool", default=False, group="Labels"),
+]
+STYLE_DEFAULTS = {f["key"]: copy.deepcopy(f["default"]) for f in STYLE_FIELDS}
+
+PLOT_KINDS = [
+    # key, label, needs (obs/genes/...), step after which it is available
+    dict(key="embedding", label="UMAP / PCA / embedding", needs=["basis", "color"], after="reduce"),
+    dict(key="feature", label="Feature plot (genes)", needs=["basis", "genes", "split"], after="reduce"),
+    dict(key="qc_violin", label="QC violins", needs=["groupby", "stage"], after="data"),
+    dict(key="qc_scatter", label="QC scatter (counts vs genes)", needs=["stage"], after="data"),
+    dict(key="doublet_hist", label="Doublet score histogram", needs=[], after="doublets"),
+    dict(key="top_genes", label="Highest expressed genes", needs=[], after="data"),
+    dict(key="hvg", label="Variable genes", needs=[], after="normalize"),
+    dict(key="elbow", label="PCA elbow plot", needs=[], after="reduce"),
+    dict(key="pca_loadings", label="PCA loadings", needs=[], after="reduce"),
+    dict(key="cellcycle", label="Cell-cycle scores", needs=["basis"], after="cellcycle"),
+    dict(key="integration", label="Integration before / after", needs=["color"], after="integrate"),
+    dict(key="scib", label="scIB benchmark table", needs=[], after="integrate"),
+    dict(key="sweep", label="Resolution sweep", needs=[], after="cluster"),
+    dict(key="clustree", label="Cluster tree", needs=[], after="cluster"),
+    dict(key="umap_grid", label="UMAP per resolution", needs=[], after="cluster"),
+    dict(key="dotplot", label="Marker dot plot", needs=["groupby", "genes_or_top"], after="markers"),
+    dict(key="heatmap", label="Marker heatmap", needs=["groupby", "genes_or_top"], after="markers"),
+    dict(key="violin", label="Gene violins", needs=["groupby", "genes"], after="normalize"),
+    dict(key="matrixplot", label="Marker matrix plot", needs=["groupby", "genes_or_top"], after="markers"),
+    dict(key="marker_table", label="Marker table (image)", needs=["groupby"], after="markers"),
+    dict(key="composition", label="Cell-type composition per sample", needs=["groupby", "split"], after="cluster"),
+]
+PLOT = {p["key"]: p for p in PLOT_KINDS}
+
+
+def defaults(step: str) -> dict:
+    return {f["key"]: copy.deepcopy(f["default"]) for f in STEP[step]["fields"]}
+
+
+def all_defaults() -> dict:
+    return {s: defaults(s) for s in STEP_KEYS}
+
+
+def coerce(step: str, params: dict) -> dict:
+    """Defaults + given values, converted to each field's type (UIs send strings)."""
+    out = defaults(step)
+    types = {f["key"]: f["type"] for f in STEP[step]["fields"]}
+    for k, v in (params or {}).items():
+        t = types.get(k)
+        if t is None:
+            out[k] = v; continue
+        out[k] = _coerce(t, v, out.get(k))
+    return out
+
+
+def coerce_style(style: dict) -> dict:
+    out = copy.deepcopy(STYLE_DEFAULTS)
+    types = {f["key"]: f["type"] for f in STYLE_FIELDS}
+    for k, v in (style or {}).items():
+        out[k] = _coerce(types[k], v, out.get(k)) if k in types else v
+    return out
+
+
+def _coerce(t, v, default):
+    try:
+        if t == "int":
+            return int(float(v)) if v not in ("", None) else default
+        if t == "float":
+            return float(v) if v not in ("", None) else default
+        if t == "bool":
+            return v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes", "on")
+        if t == "choice_multi":
+            if isinstance(v, str):
+                return [x for x in v.split(",") if x]
+            return list(v or [])
+        if t == "colormap":
+            return dict(v or {})
+        return "" if v is None else v
+    except (TypeError, ValueError):
+        return default

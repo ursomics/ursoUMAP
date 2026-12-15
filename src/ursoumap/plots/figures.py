@@ -1,0 +1,737 @@
+"""Every figure ursoUMAP can make. make(project, kind, args, style) -> matplotlib Figure.
+
+args (all optional, depending on the kind): basis, color, genes (list), groupby, split, groups (list to highlight), stage (before/after),
+ncols, n_genes, title.
+"""
+from __future__ import annotations
+import json
+import math
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import matplotlib.patheffects as pe
+from matplotlib.lines import Line2D
+import numpy as np
+import pandas as pd
+import scipy.sparse as sp
+
+from . import style as ST
+from .. import schema as S
+
+BASIS_LABEL = {"X_umap": "UMAP", "X_pca": "PC", "X_tsne": "tSNE", "X_harmony": "Harmony", "X_scVI": "scVI"}
+
+
+# ======================================================================================== helpers
+def _basis_label(b):
+    if b.startswith("X_umap"):
+        return "UMAP"
+    return BASIS_LABEL.get(b, b.replace("X_", ""))
+
+
+def _auto_size(n):
+    return float(np.clip(120000 / max(n, 1), 0.3, 60))
+
+
+def gene_values(adata, gene, layer=None):
+    if gene not in adata.var_names:
+        raise KeyError(f"Gene '{gene}' is not in the data")
+    i = adata.var_names.get_loc(gene)
+    m = adata.layers[layer] if layer else adata.X
+    col = m[:, i]
+    return np.asarray(col.toarray()).ravel() if sp.issparse(col) else np.asarray(col).ravel()
+
+
+def values(adata, key):
+    """(values, kind) for an obs column or a gene. kind = 'cat' or 'num'."""
+    if key in adata.obs:
+        s = adata.obs[key]
+        if str(s.dtype) in ("category", "object", "bool") or (s.dtype.kind in "iu" and s.nunique() <= 40 and key not in (
+                "n_genes_by_counts", "total_counts", "n_counts", "n_genes")):
+            s = s.astype(str) if str(s.dtype) != "category" else s
+            return s, "cat"
+        return s.values.astype(float), "num"
+    return gene_values(adata, key), "num"
+
+
+def _cats(adata, key, s):
+    if str(adata.obs[key].dtype) == "category":
+        return [str(c) for c in adata.obs[key].cat.categories if (s.astype(str) == str(c)).any()]
+    from ..project import _natkey
+    return sorted(pd.unique(s.astype(str)), key=_natkey)
+
+
+def _axes_style(ax, style, basis, dims=(0, 1)):
+    mode = style.get("axes", "arrows")
+    lab = _basis_label(basis)
+    xl, yl = f"{lab}{dims[0] + 1}", f"{lab}{dims[1] + 1}"
+    ax.set_aspect("auto")
+    if mode == "full":
+        ax.spines["top"].set_visible(False); ax.spines["right"].set_visible(False)
+        if style.get("axis_labels", True):
+            ax.set_xlabel(xl); ax.set_ylabel(yl)
+        return
+    ax.set_xticks([]); ax.set_yticks([])
+    if mode == "frame":
+        for s_ in ax.spines.values():
+            s_.set_visible(True); s_.set_linewidth(0.8)
+        if style.get("axis_labels", True):
+            ax.set_xlabel(xl); ax.set_ylabel(yl)
+        return
+    for s_ in ax.spines.values():
+        s_.set_visible(False)
+    if mode == "arrows":
+        L = float(style.get("arrow_len", 0.18)); fs = float(style.get("font_size", 10)) * 0.85
+        kw = dict(xycoords="axes fraction", textcoords="axes fraction", arrowprops=dict(arrowstyle="-|>", lw=1.1, color="black", shrinkA=0, shrinkB=0,
+                                                                                       mutation_scale=9))
+        ax.annotate("", xy=(L, 0), xytext=(0, 0), **kw); ax.annotate("", xy=(0, L), xytext=(0, 0), **kw)
+        if style.get("axis_labels", True):
+            ax.text(L / 2, -0.015, xl, transform=ax.transAxes, ha="center", va="top", fontsize=fs)
+            ax.text(-0.015, L / 2, yl, transform=ax.transAxes, ha="right", va="center", rotation=90, fontsize=fs)
+
+
+def _scatter(ax, xy, c, style, size, order=None, cmap=None, vmin=None, vmax=None, rasterized=True, **kw):
+    if order is not None:
+        xy = xy[order]; c = c[order] if isinstance(c, np.ndarray) and len(c) == len(order) else c
+    a = float(style.get("alpha", 1.0))
+    edge = dict(edgecolors=style.get("edge_color", "#000000"), linewidths=float(style.get("edge_width", 0.2))) if style.get("edge") else dict(linewidths=0, edgecolors="none")
+    if style.get("outline"):
+        oc = style.get("outline_color", "#000000")
+        ax.scatter(xy[:, 0], xy[:, 1], s=size * 3.2, c=oc, linewidths=0, rasterized=rasterized, zorder=0)
+        ax.scatter(xy[:, 0], xy[:, 1], s=size * 1.9, c="white", linewidths=0, rasterized=rasterized, zorder=0)
+    return ax.scatter(xy[:, 0], xy[:, 1], s=size, c=c, alpha=a, cmap=cmap, vmin=vmin, vmax=vmax, rasterized=rasterized, plotnonfinite=True, **edge, **kw)
+
+
+def _title(ax, style, auto):
+    t = style.get("title") or ""
+    if t == " ":
+        return
+    ax.set_title(t or auto, loc="center")
+
+
+def _legend(ax, fig, cats, colors, style, counts=None):
+    mode = style.get("legend", "right")
+    if mode in ("right", "both"):
+        handles = [Line2D([0], [0], marker="o", color="w", markerfacecolor=colors[c], markersize=7, markeredgewidth=0,
+                          label=f"{c} ({counts.get(c, 0):,})" if (counts is not None and style.get("show_counts")) else c) for c in cats]
+        nc = int(style.get("legend_cols") or 0) or (1 if len(cats) <= 14 else 2 if len(cats) <= 30 else 3)
+        ax.legend(handles=handles, loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False, ncol=nc, handletextpad=0.2, columnspacing=0.8,
+                  borderaxespad=0.2, fontsize=float(style.get("legend_size", 9)))
+
+
+def _labels_on_data(ax, xy, s, cats, style):
+    if style.get("legend", "right") not in ("on data", "both"):
+        return
+    fx = [pe.withStroke(linewidth=2.5, foreground="white")] if style.get("label_outline", True) else None
+    for c in cats:
+        m = (s == c)
+        if m.sum() == 0:
+            continue
+        x, y = np.median(xy[m, 0]), np.median(xy[m, 1])
+        ax.text(x, y, c, ha="center", va="center", fontsize=float(style.get("legend_size", 9)), fontweight="bold", path_effects=fx, zorder=5)
+
+
+# ======================================================================================== embedding / feature
+def embedding(p, args, style, ax=None, fig=None, adata=None, basis=None, color=None, title=None, legend=True):
+    adata = adata if adata is not None else p.adata
+    basis = basis or args.get("basis") or ("X_umap" if "X_umap" in adata.obsm else "X_pca")
+    color = color if color is not None else args.get("color") or ("leiden" if "leiden" in adata.obs else None)
+    if basis not in adata.obsm:
+        raise KeyError(f"No '{basis}' embedding yet. Run PCA & UMAP first.")
+    dims = args.get("dims") or (0, 1)
+    xy = np.asarray(adata.obsm[basis])[:, list(dims)]
+    if fig is None:
+        fig, axs = ST.new_fig(style); ax = axs[0, 0]
+    size = float(style.get("point_size") or 0) or _auto_size(adata.n_obs)
+    rng = np.random.default_rng(0)
+    rast = bool(style.get("rasterize", True))
+    if color is None:
+        _scatter(ax, xy, "#7f7f7f", style, size, rasterized=rast)
+    else:
+        v, kind = values(adata, color)
+        if kind == "cat":
+            s = np.asarray(v.astype(str))
+            cats = _cats(adata, color, v) if color in adata.obs else sorted(set(s))
+            cols = ST.group_colors(style, cats, adata, color)
+            hl = [str(g) for g in (args.get("groups") or [])]
+            c = np.array([cols[x] if (not hl or x in hl) else style.get("na_color", "#d9d9d9") for x in s], dtype=object)
+            if style.get("order", "random") == "random":
+                order = rng.permutation(len(s))
+            else:
+                rank = {k: i for i, k in enumerate(cats)}
+                order = np.argsort([rank.get(x, -1) for x in s], kind="stable")
+            if hl:  # highlighted groups on top
+                order = order[np.argsort([x in hl for x in s[order]], kind="stable")]
+            _scatter(ax, xy, c, style, size, order=order, rasterized=rast)
+            shown = [x for x in cats if not hl or x in hl]
+            if legend:
+                counts = pd.Series(s).value_counts().to_dict()
+                _legend(ax, fig, shown, cols, style, counts)
+            _labels_on_data(ax, xy, s, shown, style)
+        else:
+            v = np.asarray(v, float)
+            vmax = ST.lim(v, style.get("vmax", "p99")); vmin = ST.lim(v, style.get("vmin", ""))
+            order = np.argsort(v, kind="stable") if style.get("order", "value") in ("value", "random") else None
+            sc_ = _scatter(ax, xy, v, style, size, order=order, cmap=ST.cmap(style.get("cmap", "reds")), vmin=vmin, vmax=vmax, rasterized=rast)
+            if legend and style.get("legend", "right") != "none":
+                cb = fig.colorbar(sc_, ax=ax, fraction=0.04, pad=0.02, aspect=25); cb.outline.set_visible(False)
+                cb.ax.tick_params(labelsize=float(style.get("legend_size", 9)))
+    _axes_style(ax, style, basis, dims)
+    _title(ax, style, title if title is not None else (color or _basis_label(basis)))
+    return fig
+
+
+def feature(p, args, style):
+    genes = [g for g in (args.get("genes") or []) if g]
+    if not genes:
+        raise ValueError("Type one or more genes.")
+    adata = p.adata
+    basis = args.get("basis") or "X_umap"
+    split = args.get("split") or ""
+    missing = [g for g in genes if g not in adata.var_names and g not in adata.obs]
+    if missing:
+        raise KeyError("Not found: " + ", ".join(missing))
+    if split and split in adata.obs:
+        groups = _cats(adata, split, adata.obs[split].astype(str))
+        nr, nc = len(genes), len(groups)
+        fig, axs = ST.new_fig(style, w=style["width"] * nc * 0.75, h=style["height"] * nr * 0.75, nrows=nr, ncols=nc)
+        for i, g in enumerate(genes):
+            v = gene_values(adata, g) if g in adata.var_names else adata.obs[g].values.astype(float)
+            vmax = ST.lim(v, style.get("vmax", "p99"))
+            for j, grp in enumerate(groups):
+                sub = adata[(adata.obs[split].astype(str) == grp).values]
+                st = dict(style, vmax=str(vmax) if vmax is not None else "", title=" ")
+                embedding(p, dict(basis=basis), st, ax=axs[i, j], fig=fig, adata=sub, color=g, legend=(j == nc - 1))
+                axs[i, j].set_title(f"{g} · {grp}" if i == 0 or True else "")
+        fig.tight_layout()
+        return fig
+    n = len(genes)
+    nc = int(args.get("ncols") or min(n, 3)); nr = math.ceil(n / nc)
+    fig, axs = ST.new_fig(style, w=style["width"] * nc * (0.8 if n > 1 else 1), h=style["height"] * nr * (0.8 if n > 1 else 1), nrows=nr, ncols=nc)
+    for k, g in enumerate(genes):
+        ax = axs[k // nc, k % nc]
+        embedding(p, dict(basis=basis), dict(style, title=style.get("title") if n == 1 else ""), ax=ax, fig=fig, color=g, title=g)
+    for k in range(n, nr * nc):
+        axs[k // nc, k % nc].set_axis_off()
+    fig.tight_layout()
+    return fig
+
+
+# ======================================================================================== QC
+QC_COLS = [("n_genes_by_counts", "Genes per cell"), ("total_counts", "Counts per cell"), ("pct_counts_mt", "% mitochondrial"),
+           ("pct_counts_ribo", "% ribosomal"), ("pct_counts_hb", "% hemoglobin")]
+
+
+def _qc_frame(p, stage):
+    sk = p.params["data"].get("sample_key")
+    f = p.outdir / "tables" / "qc_all_cells.csv"
+    if stage == "before" and f.exists():
+        df = pd.read_csv(f, index_col=0)
+    else:
+        if "n_genes_by_counts" not in p.adata.obs:
+            from ..steps.core import qc_metrics
+            qc_metrics(p.adata)
+        df = p.adata.obs.copy()
+    return df, (sk if sk and sk in df else None)
+
+
+def qc_violin(p, args, style):
+    stage = args.get("stage", "before")
+    df, sk = _qc_frame(p, stage)
+    gb = args.get("groupby") or sk
+    cols = [c for c in QC_COLS if c[0] in df]
+    groups = sorted(df[gb].astype(str).unique()) if gb else ["all"]
+    colors = ST.group_colors(style, groups, p.adata if gb in getattr(p.adata, "obs", {}) else None, gb)
+    fig, axs = ST.new_fig(style, w=max(style["width"], 1.4 * len(cols) * max(1, len(groups)) ** 0.5 * 1.3), h=style["height"] * 0.8, ncols=len(cols))
+    thr = {}
+    try:
+        thr = json.loads(p.adata.uns.get("urso", {}).get("qc_thresholds", "{}")) if stage == "before" else {}
+    except Exception:
+        pass
+    for k, (c, lab) in enumerate(cols):
+        ax = axs[0, k]
+        data = [df.loc[df[gb].astype(str) == g, c].values if gb else df[c].values for g in groups]
+        parts = ax.violinplot([d if len(d) else [0] for d in data], showextrema=False, widths=0.8)
+        for b, g in zip(parts["bodies"], groups):
+            b.set_facecolor(colors[g]); b.set_alpha(0.75); b.set_edgecolor("none")
+        rng = np.random.default_rng(0)
+        for i, d in enumerate(data):
+            if len(d) > 4000:
+                d = rng.choice(d, 4000, replace=False)
+            ax.scatter(i + 1 + rng.uniform(-0.25, 0.25, len(d)), d, s=0.6, c="black", alpha=0.35, linewidths=0, rasterized=True)
+        if stage == "before" and "qc_pass" in df and (~df["qc_pass"].astype(bool)).any():
+            for i, g in enumerate(groups):
+                d = df[(df[gb].astype(str) == g) if gb else slice(None)]
+                for key in ([c, "log1p_" + c] if c in ("n_genes_by_counts", "total_counts") else [c]):
+                    t = thr.get(g, thr.get("all", {})).get(key if key in thr.get(g, thr.get("all", {})) else c)
+                    if t:
+                        for val in t:
+                            if val:
+                                ax.hlines(val, i + 0.6, i + 1.4, colors="#c53030", linestyles="--", linewidth=1)
+                        break
+        ax.set_xticks(range(1, len(groups) + 1)); ax.set_xticklabels(groups, rotation=45 if len(groups) > 3 else 0, ha="right" if len(groups) > 3 else "center")
+        ax.set_title(lab, fontsize=float(style.get("font_size", 10)))
+        if c == "total_counts":
+            ax.set_yscale("log")
+    fig.suptitle(style.get("title") or f"QC metrics ({'before' if stage == 'before' else 'after'} filtering)", y=1.02)
+    fig.tight_layout()
+    return fig
+
+
+def qc_scatter(p, args, style):
+    stage = args.get("stage", "before")
+    df, sk = _qc_frame(p, stage)
+    fig, axs = ST.new_fig(style)
+    ax = axs[0, 0]
+    v = df["pct_counts_mt"].values
+    order = np.argsort(v)
+    sc_ = ax.scatter(df["total_counts"].values[order], df["n_genes_by_counts"].values[order], c=v[order], s=float(style.get("point_size") or 0) or 3,
+                     cmap=ST.cmap("viridis"), linewidths=0, rasterized=True, vmax=ST.lim(v, "p99"))
+    if stage == "before" and "qc_pass" in df:
+        bad = ~df["qc_pass"].astype(bool).values
+        ax.scatter(df["total_counts"].values[bad], df["n_genes_by_counts"].values[bad], s=8, facecolors="none", edgecolors="#c53030", linewidths=0.5,
+                   rasterized=True, label=f"removed ({bad.sum():,})")
+        ax.legend(frameon=False, loc="lower right")
+    ax.set_xscale("log"); ax.set_yscale("log")
+    ax.set_xlabel("Counts per cell"); ax.set_ylabel("Genes per cell")
+    cb = fig.colorbar(sc_, ax=ax, fraction=0.05, pad=0.02); cb.set_label("% mitochondrial"); cb.outline.set_visible(False)
+    _title(ax, style, f"Counts vs genes ({stage} filtering)")
+    return fig
+
+
+def doublet_hist(p, args, style):
+    a = p.adata
+    if "doublet_score" not in a.obs:
+        raise RuntimeError("Run doublet detection (step 3) with 'Remove predicted doublets' off, or look before removing.")
+    fig, axs = ST.new_fig(style); ax = axs[0, 0]
+    s = a.obs["doublet_score"].values
+    ax.hist(s, bins=60, color="#8a8a8a")
+    t = a.uns.get("urso", {}).get("scrublet_threshold")
+    if t and t == t:
+        ax.axvline(t, color="#c53030", ls="--", lw=1); ax.text(t, ax.get_ylim()[1] * 0.95, f" threshold {t:.2f}", color="#c53030", va="top")
+    ax.set_xlabel("Doublet score"); ax.set_ylabel("Cells")
+    _title(ax, style, "Doublet scores (cells kept)")
+    return fig
+
+
+def top_genes(p, args, style):
+    a = p.adata
+    n = int(args.get("n_genes") or 20)
+    m = a.layers["counts"]
+    tot = np.asarray(m.sum(1)).ravel(); tot[tot == 0] = 1
+    frac = sp.diags(1 / tot) @ m if sp.issparse(m) else m / tot[:, None]
+    mean = np.asarray(frac.mean(0)).ravel()
+    top = np.argsort(mean)[::-1][:n]
+    fig, axs = ST.new_fig(style, h=max(style["height"], n * 0.22)); ax = axs[0, 0]
+    data = [100 * (np.asarray(frac[:, i].toarray()).ravel() if sp.issparse(frac) else frac[:, i]) for i in top]
+    bp = ax.boxplot(data[::-1], vert=False, showfliers=False, patch_artist=True, widths=0.6)
+    for b in bp["boxes"]:
+        b.set_facecolor(ST.palette(style.get("palette", "scanpy"), 1)[0]); b.set_alpha(0.7)
+    ax.set_yticks(range(1, n + 1)); ax.set_yticklabels(list(a.var_names[top][::-1]))
+    ax.set_xlabel("% of counts per cell")
+    _title(ax, style, f"Top {n} expressed genes")
+    return fig
+
+
+def hvg(p, args, style):
+    a = p.adata
+    if "highly_variable" not in a.var:
+        raise RuntimeError("Run normalization (step 4) first.")
+    v = a.var
+    x = v["means"] if "means" in v else np.asarray(a.X.mean(0)).ravel()
+    y = v["variances_norm"] if "variances_norm" in v else (v["dispersions_norm"] if "dispersions_norm" in v else v.get("residual_variances"))
+    fig, axs = ST.new_fig(style); ax = axs[0, 0]
+    hv = v["highly_variable"].values
+    ax.scatter(np.asarray(x)[~hv], np.asarray(y)[~hv], s=3, c="#bdbdbd", linewidths=0, rasterized=True, label="other genes")
+    ax.scatter(np.asarray(x)[hv], np.asarray(y)[hv], s=4, c="#cb181d", linewidths=0, rasterized=True, label=f"variable ({hv.sum():,})")
+    ax.set_xscale("log"); ax.set_xlabel("Mean expression"); ax.set_ylabel("Normalized variance")
+    n = int(args.get("n_genes") or 15)
+    yy = np.asarray(y, float); idx = np.argsort(np.where(hv, yy, -np.inf))[::-1][:n]
+    fx = [pe.withStroke(linewidth=2, foreground="white")]
+    for i in idx:
+        ax.text(np.asarray(x)[i], yy[i], a.var_names[i], fontsize=float(style.get("legend_size", 9)) * 0.8, path_effects=fx)
+    ax.legend(frameon=False, markerscale=3)
+    _title(ax, style, "Highly variable genes")
+    return fig
+
+
+def elbow(p, args, style):
+    a = p.adata
+    vr = np.asarray(a.uns["pca"]["variance_ratio"]) * 100
+    u = a.uns.get("urso", {})
+    fig, axs = ST.new_fig(style); ax = axs[0, 0]
+    ax.plot(np.arange(1, len(vr) + 1), vr, "o-", ms=3.5, color="#4f4f4f", lw=1)
+    sug, used = u.get("suggested_pcs"), u.get("n_pcs")
+    if sug:
+        ax.axvline(sug, color="#d19a66", ls="--", lw=1.2, label=f"suggested ({sug})")
+    if used and used != sug:
+        ax.axvline(used, color="#c53030", ls=":", lw=1.2, label=f"used ({used})")
+    ax2 = ax.twinx(); ax2.plot(np.arange(1, len(vr) + 1), np.cumsum(vr), color="#4f7cac", lw=1, alpha=0.7)
+    ax2.set_ylabel("Cumulative %", color="#4f7cac"); ax2.spines["right"].set_visible(True); ax2.spines["top"].set_visible(False)
+    ax.set_xlabel("Principal component"); ax.set_ylabel("% variance explained")
+    ax.legend(frameon=False, loc="center right")
+    _title(ax, style, "PCA elbow plot")
+    return fig
+
+
+def pca_loadings(p, args, style):
+    a = p.adata
+    comps = args.get("components") or [1, 2, 3]
+    n = int(args.get("n_genes") or 10)
+    fig, axs = ST.new_fig(style, w=style["width"] * len(comps) * 0.6, ncols=len(comps))
+    for k, c in enumerate(comps):
+        ax = axs[0, k]; L = a.varm["PCs"][:, c - 1]
+        idx = np.r_[np.argsort(L)[:n], np.argsort(L)[::-1][:n][::-1]]
+        ax.barh(range(len(idx)), L[idx], color=["#4f7cac" if L[i] < 0 else "#c0504d" for i in idx])
+        ax.set_yticks(range(len(idx))); ax.set_yticklabels(a.var_names[idx], fontsize=float(style.get("font_size", 10)) * 0.75)
+        ax.set_title(f"PC{c}"); ax.axvline(0, color="black", lw=0.5)
+    fig.tight_layout()
+    return fig
+
+
+def cellcycle(p, args, style):
+    a = p.adata
+    if "phase" not in a.obs:
+        raise RuntimeError("Run cell-cycle scoring (step 6) first.")
+    basis = args.get("basis") or "X_umap"
+    has_before = "X_umap_before_regress" in a.obsm
+    nc = 3 if has_before else 2
+    fig, axs = ST.new_fig(style, w=style["width"] * nc * 0.8, h=style["height"] * 0.85, ncols=nc)
+    ax = axs[0, 0]
+    cols = {"G1": "#4f7cac", "S": "#e69f00", "G2M": "#c0504d"}
+    for ph in ("G1", "S", "G2M"):
+        m = (a.obs["phase"] == ph).values
+        ax.scatter(a.obs["S_score"].values[m], a.obs["G2M_score"].values[m], s=3, c=cols[ph], label=ph, linewidths=0, rasterized=True)
+    ax.set_xlabel("S score"); ax.set_ylabel("G2M score"); ax.legend(frameon=False, markerscale=3); ax.set_title("Scores")
+    st = dict(style, colors={"phase": cols}, legend="right")
+    if has_before:
+        embedding(p, dict(basis="X_umap_before_regress"), dict(st, legend="none"), ax=axs[0, 1], fig=fig, color="phase", title="Phase, before regression")
+        embedding(p, dict(basis=basis), st, ax=axs[0, 2], fig=fig, color="phase", title="Phase, after regression")
+    else:
+        embedding(p, dict(basis=basis), st, ax=axs[0, 1], fig=fig, color="phase", title="Phase")
+    fig.tight_layout()
+    return fig
+
+
+# ======================================================================================== integration
+def integration(p, args, style):
+    a = p.adata
+    from ..steps.integrate import LABEL
+    keys = [k for k in ("X_umap_pca", "X_umap_harmony", "X_umap_scVI", "X_umap_harmony_seurat") if k in a.obsm]
+    if len(keys) < 2:
+        raise RuntimeError("Run integration (step 7) first.")
+    color = args.get("color") or a.uns.get("urso", {}).get("batch_key") or p.params["data"].get("sample_key")
+    colors2 = [color] + ([args["color2"]] if args.get("color2") else [])
+    nr = len(colors2)
+    fig, axs = ST.new_fig(style, w=style["width"] * len(keys) * 0.75, h=style["height"] * nr * 0.75, nrows=nr, ncols=len(keys))
+    for i, col in enumerate(colors2):
+        for j, k in enumerate(keys):
+            emb = "X_" + k[len("X_umap_"):]
+            embedding(p, dict(basis=k), dict(style, legend="right" if j == len(keys) - 1 else "none"), ax=axs[i, j], fig=fig, color=col,
+                      title=f"{LABEL.get(emb, emb)}" + (f" · {col}" if nr > 1 else ""))
+    fig.tight_layout()
+    return fig
+
+
+def scib(p, args, style):
+    f = p.outdir / "tables" / "scib_benchmark.csv"
+    if not f.exists():
+        raise RuntimeError("Run integration with the scIB benchmark on (step 7) first.")
+    from ..steps.integrate import LABEL
+    df = pd.read_csv(f, index_col=0)
+    agg = [c for c in ("Batch correction", "Bio conservation", "Total") if c in df]
+    met = [c for c in df.columns if c not in agg]
+    df = df.sort_values("Total", ascending=False)
+    cols = met + agg
+    fig, axs = ST.new_fig(style, w=max(style["width"], 0.75 * len(cols) + 2.2), h=max(1.6, 0.5 * len(df) + 1.4)); ax = axs[0, 0]
+    ax.set_xlim(-0.5, len(cols) - 0.5); ax.set_ylim(len(df) - 0.5, -0.9)
+    cm = plt.get_cmap("YlGnBu")
+    for j, c in enumerate(cols):
+        v = df[c].astype(float).values
+        lo, hi = np.nanmin(v), np.nanmax(v)
+        for i, x in enumerate(v):
+            z = 0.5 if hi == lo else (x - lo) / (hi - lo)
+            if c in agg:
+                ax.barh(i, 0.9 * x, left=j - 0.45, height=0.55, color=cm(0.35 + 0.6 * z))
+                ax.text(j - 0.4, i, f"{x:.2f}", va="center", ha="left", fontsize=8, color="black")
+            else:
+                ax.scatter(j, i, s=520, color=cm(0.15 + 0.8 * z), edgecolors="none")
+                ax.text(j, i, f"{x:.2f}", ha="center", va="center", fontsize=7, color="white" if z > 0.55 else "black")
+        ax.text(j, -0.75, c, rotation=40, ha="left", va="bottom", fontsize=8)
+    ax.set_yticks(range(len(df))); ax.set_yticklabels([LABEL.get(i, i) for i in df.index])
+    ax.set_xticks([]); [s_.set_visible(False) for s_ in ax.spines.values()]
+    ax.axvline(len(met) - 0.5, color="#999", lw=0.6)
+    if style.get("title", "") != " ":
+        ax.set_title(style.get("title") or "scIB integration benchmark", pad=60)
+    return fig
+
+
+# ======================================================================================== clustering
+def _sweep_df(p):
+    f = p.outdir / "tables" / "resolution_sweep.csv"
+    if not f.exists():
+        raise RuntimeError("Run clustering (step 8) first.")
+    return pd.read_csv(f)
+
+
+def sweep(p, args, style):
+    df = _sweep_df(p)
+    u = p.adata.uns.get("urso", {})
+    fig, axs = ST.new_fig(style, w=style["width"] * 1.2, h=style["height"] * 1.1, nrows=3, sharex=True)
+    r = df["resolution"]
+    axs[0, 0].plot(r, df["n_clusters"], "o-", color="#4f4f4f", ms=4); axs[0, 0].set_ylabel("Clusters")
+    axs[1, 0].plot(r, df["silhouette"], "o-", color="#4f7cac", ms=4); axs[1, 0].set_ylabel("Silhouette")
+    axs[2, 0].plot(r, df["ari_prev"], "o-", color="#6aa84f", ms=4); axs[2, 0].set_ylabel("ARI vs previous"); axs[2, 0].set_ylim(0, 1.05)
+    axs[2, 0].set_xlabel("Resolution")
+    for ax in axs[:, 0]:
+        if u.get("suggested_resolution") is not None:
+            ax.axvline(u["suggested_resolution"], color="#d19a66", ls="--", lw=1)
+        if u.get("resolution") is not None and u.get("resolution") != u.get("suggested_resolution"):
+            ax.axvline(u["resolution"], color="#c53030", ls=":", lw=1.2)
+    _title(axs[0, 0], style, "Choosing a resolution  (dashed: suggested" + (", dotted: used)" if u.get("resolution") != u.get("suggested_resolution") else ")"))
+    fig.tight_layout()
+    return fig
+
+
+def clustree(p, args, style):
+    """Cluster tree: one row per resolution, one node per cluster (size = cells), edges = share of a cluster's cells from the row above."""
+    a = p.adata
+    from ..steps.cluster import rkey
+    res = [r for r in a.uns.get("urso", {}).get("resolutions", []) if rkey(r) in a.obs]
+    maxn = int(args.get("max_res") or 12)
+    if len(res) > maxn:
+        step = math.ceil(len(res) / maxn); res = res[::step]
+    if not res:
+        raise RuntimeError("Run clustering (step 8) first.")
+    fig, axs = ST.new_fig(style, w=max(style["width"], 7), h=max(style["height"], 0.55 * len(res) + 1)); ax = axs[0, 0]
+    pos = {}
+    N = a.n_obs
+    for i, r in enumerate(res):
+        lab = a.obs[rkey(r)].astype(str)
+        cl = sorted(lab.unique(), key=lambda x: int(x) if x.isdigit() else x)
+        # order children by the x position of their main parent, so lines cross less
+        if i > 0:
+            prev = a.obs[rkey(res[i - 1])].astype(str)
+            def px(c):
+                par = prev[lab == c].value_counts().index[0]
+                return pos[(i - 1, par)][0]
+            cl = sorted(cl, key=px)
+        for k, c in enumerate(cl):
+            pos[(i, c)] = ((k + 0.5) / len(cl), i)
+        if i > 0:
+            prev = a.obs[rkey(res[i - 1])].astype(str)
+            ct = pd.crosstab(prev, lab)
+            for c in ct.columns:
+                tot = ct[c].sum()
+                for par in ct.index:
+                    w = ct.loc[par, c] / tot
+                    if w >= 0.1:
+                        x0, y0 = pos[(i - 1, par)]; x1, y1 = pos[(i, c)]
+                        ax.plot([x0, x1], [y0, y1], color="#555", alpha=0.25 + 0.6 * w, lw=0.5 + 3 * w, zorder=1)
+    cm = plt.get_cmap("viridis")
+    for (i, c), (x, y) in pos.items():
+        n = (a.obs[rkey(res[i])].astype(str) == c).sum()
+        ax.scatter(x, y, s=20 + 600 * n / N, color=cm(i / max(1, len(res) - 1)), edgecolors="white", linewidths=0.6, zorder=2)
+        if len(pos) < 200:
+            ax.text(x, y, c, ha="center", va="center", fontsize=6, color="white", zorder=3)
+    ax.set_yticks(range(len(res))); ax.set_yticklabels([f"{r:g}" for r in res]); ax.set_ylabel("Resolution")
+    ax.invert_yaxis(); ax.set_xticks([]); ax.spines["bottom"].set_visible(False)
+    _title(ax, style, "Cluster tree")
+    return fig
+
+
+def umap_grid(p, args, style):
+    a = p.adata
+    from ..steps.cluster import rkey
+    res = [r for r in a.uns.get("urso", {}).get("resolutions", []) if rkey(r) in a.obs]
+    pick = args.get("resolutions") or res
+    if len(pick) > 12:
+        step = math.ceil(len(pick) / 12); pick = pick[::step]
+    nc = min(4, len(pick)); nr = math.ceil(len(pick) / nc)
+    fig, axs = ST.new_fig(style, w=3.0 * nc, h=3.0 * nr, nrows=nr, ncols=nc)
+    for k, r in enumerate(pick):
+        ax = axs[k // nc, k % nc]
+        embedding(p, dict(basis="X_umap"), dict(style, legend="on data", axes="none", title=""), ax=ax, fig=fig, color=rkey(r),
+                  title=f"r = {r:g} · {a.obs[rkey(r)].nunique()} clusters", legend=False)
+        _labels_on_data(ax, np.asarray(a.obsm["X_umap"]), a.obs[rkey(r)].astype(str).values, list(a.obs[rkey(r)].astype(str).unique()),
+                        dict(style, legend="on data", legend_size=7))
+    for k in range(len(pick), nr * nc):
+        axs[k // nc, k % nc].set_axis_off()
+    fig.tight_layout()
+    return fig
+
+
+# ======================================================================================== markers (Scanpy plotting functions)
+def _marker_genes(p, args, groupby):
+    genes = [g for g in (args.get("genes") or []) if g]
+    if genes:
+        miss = [g for g in genes if g not in p.adata.var_names]
+        if miss:
+            raise KeyError("Not found: " + ", ".join(miss))
+        return genes
+    n = int(args.get("n_genes") or 3)
+    df = marker_df(p, groupby)
+    out = {}
+    for c, g in df.groupby("cluster", sort=False):
+        out[str(c)] = [x for x in g["gene"].head(n)]
+    return out
+
+
+def marker_df(p, groupby=None):
+    from ..project import slug
+    gb = groupby or p.params["markers"].get("groupby") or "leiden"
+    f = p.outdir / "tables" / f"markers_{gb}.csv"
+    if not f.exists():
+        raise RuntimeError(f"No marker table for '{gb}'. Run markers (step 9) with Group by = {gb}.")
+    return pd.read_csv(f, dtype={"cluster": str})
+
+
+def _sc_plot(p, args, style, fn):
+    import scanpy as sc
+    ST.apply_rc(style)
+    a = p.adata
+    gb = args.get("groupby") or p.params["markers"].get("groupby") or "leiden"
+    genes = _marker_genes(p, args, gb)
+    if isinstance(genes, dict):
+        cats = [str(c) for c in a.obs[gb].cat.categories] if str(a.obs[gb].dtype) == "category" else list(genes)
+        genes = {k: genes[k] for k in cats if k in genes and genes[k]}
+        # drop genes repeated in several clusters (scanpy needs unique names inside a dict for dendrogram-free plots it is ok)
+    a.obs[gb] = a.obs[gb].astype(str).astype("category") if str(a.obs[gb].dtype) != "category" else a.obs[gb]
+    cats = list(a.obs[gb].cat.categories)
+    a.uns[f"{gb}_colors"] = [ST.group_colors(style, cats, None, gb)[str(c)] for c in cats]
+    kw = dict(groupby=gb, show=False)
+    cm = ST.cmap(style.get("cmap", "reds"))
+    if fn == "dotplot":
+        obj = sc.pl.dotplot(a, genes, return_fig=True, cmap=cm, standard_scale="var" if args.get("scale", True) else None, **kw)
+    elif fn == "matrixplot":
+        obj = sc.pl.matrixplot(a, genes, return_fig=True, cmap=cm, standard_scale="var" if args.get("scale", True) else None, **kw)
+    elif fn == "heatmap":
+        flat = list(dict.fromkeys(g for v in (genes.values() if isinstance(genes, dict) else [genes]) for g in v))
+        res = sc.pl.heatmap(a, genes if isinstance(genes, dict) else flat, cmap="RdBu_r" if args.get("scale", True) else cm,
+                            standard_scale=None, vmin=-2 if args.get("scale", True) else None, vmax=2 if args.get("scale", True) else None,
+                            layer=None, figsize=(style["width"] * 1.6, style["height"] * 1.2), swap_axes=True, show_gene_labels=True, **kw)
+        fig = list(res.values())[0].figure if isinstance(res, dict) else plt.gcf()
+        return fig
+    elif fn == "violin":
+        flat = genes if isinstance(genes, list) else list(dict.fromkeys(g for v in genes.values() for g in v))
+        res = sc.pl.stacked_violin(a, flat, return_fig=True, cmap=cm, **kw)
+        obj = res
+    obj.make_figure()
+    fig = obj.fig
+    w, h = fig.get_size_inches()
+    return fig
+
+
+def dotplot(p, args, style):
+    return _sc_plot(p, args, style, "dotplot")
+
+
+def matrixplot(p, args, style):
+    return _sc_plot(p, args, style, "matrixplot")
+
+
+def heatmap(p, args, style):
+    import scanpy as sc
+    a = p.adata
+    if args.get("scale", True) and "_scaled_hvg" not in a.layers:
+        pass
+    return _sc_plot(p, args, style, "heatmap")
+
+
+def violin(p, args, style):
+    return _sc_plot(p, args, style, "violin")
+
+
+def marker_table(p, args, style):
+    gb = args.get("groupby") or p.params["markers"].get("groupby") or "leiden"
+    df = marker_df(p, gb)
+    n = int(args.get("n_genes") or 10)
+    from ..steps.cluster import top_table
+    t = top_table(df, n)
+    lab = p.labels.get(args.get("label_col", ""), {}).get("map", {}) if args.get("label_col") else {}
+    fig, axs = ST.new_fig(style, w=max(style["width"], 0.95 * len(t.columns) + 0.5), h=0.28 * (n + 1) + 0.6); ax = axs[0, 0]
+    ax.set_axis_off()
+    hdr = [f"{c}\n{lab[c]}" if c in lab else str(c) for c in t.columns]
+    tb = ax.table(cellText=t.values, colLabels=hdr, loc="center", cellLoc="center")
+    tb.auto_set_font_size(False); tb.set_fontsize(float(style.get("font_size", 10)) * 0.75); tb.scale(1, 1.25)
+    cols = ST.group_colors(style, list(t.columns), p.adata, gb)
+    for (r, c), cell in tb.get_celld().items():
+        cell.set_edgecolor("#dddddd")
+        if r == 0:
+            cell.set_facecolor(cols[str(t.columns[c])]); cell.set_text_props(color="white", weight="bold")
+    _title(ax, style, f"Top {n} markers per {gb}")
+    return fig
+
+
+def composition(p, args, style):
+    a = p.adata
+    gb = args.get("groupby") or "leiden"
+    split = args.get("split") or p.params["data"].get("sample_key")
+    if not split or split not in a.obs:
+        raise ValueError("Choose a 'Split by' column (e.g. sample).")
+    ct = pd.crosstab(a.obs[split].astype(str), a.obs[gb].astype(str))
+    cats = _cats(a, gb, a.obs[gb]) if gb in a.obs else list(ct.columns)
+    ct = ct.reindex(columns=[c for c in cats if c in ct.columns])
+    frac = ct.div(ct.sum(axis=1), axis=0) * 100
+    cols = ST.group_colors(style, list(frac.columns), a, gb)
+    fig, axs = ST.new_fig(style); ax = axs[0, 0]
+    left = np.zeros(len(frac))
+    for c in frac.columns:
+        ax.barh(frac.index, frac[c], left=left, color=cols[c], label=c, edgecolor="white", linewidth=0.3); left += frac[c].values
+    ax.set_xlabel("% of cells"); ax.set_xlim(0, 100); ax.invert_yaxis()
+    _legend(ax, fig, list(frac.columns), cols, dict(style, legend="right"))
+    _title(ax, style, f"{gb} per {split}")
+    ct.to_csv(p.path("tables", f"composition_{gb}_by_{split}.csv"))
+    return fig
+
+
+MAKERS = dict(embedding=embedding, feature=feature, qc_violin=qc_violin, qc_scatter=qc_scatter, doublet_hist=doublet_hist, top_genes=top_genes,
+              hvg=hvg, elbow=elbow, pca_loadings=pca_loadings, cellcycle=cellcycle, integration=integration, scib=scib, sweep=sweep,
+              clustree=clustree, umap_grid=umap_grid, dotplot=dotplot, heatmap=heatmap, violin=violin, matrixplot=matrixplot,
+              marker_table=marker_table, composition=composition)
+
+
+def make(p, kind, args=None, style=None):
+    if p.adata is None:
+        raise RuntimeError("Open a data file first.")
+    style = S.coerce_style(style if style is not None else p.style)
+    return MAKERS[kind](p, dict(args or {}), style)
+
+
+def auto_title(p, kind, args):
+    lab = S.PLOT[kind]["label"]
+    if kind == "embedding":
+        return f"{_basis_label(args.get('basis') or 'X_umap')} · {args.get('color') or 'leiden'}"
+    if kind == "feature":
+        return f"Feature plot · {', '.join(args.get('genes') or [])}"
+    if kind in ("dotplot", "heatmap", "matrixplot", "violin", "marker_table", "composition"):
+        return f"{lab} · {args.get('groupby') or 'leiden'}"
+    if kind in ("qc_violin", "qc_scatter"):
+        return f"{lab} ({args.get('stage', 'before')} filtering)"
+    return lab
+
+
+def caption(p, kind, args):
+    """One line describing what made the figure (used under the slide)."""
+    a = p.adata; u = a.uns.get("urso", {})
+    bits = [f"{a.n_obs:,} cells"]
+    if kind in ("embedding", "feature", "integration", "umap_grid", "cellcycle", "dotplot", "heatmap", "matrixplot", "marker_table", "composition"):
+        if u.get("n_pcs"):
+            bits.append(f"{u['n_pcs']} PCs")
+        if u.get("rep") and u.get("rep") != "X_pca":
+            from ..steps.integrate import LABEL
+            bits.append(LABEL.get(u["rep"], u["rep"]))
+        if u.get("resolution") is not None and ("leiden" in str(args.get("color", "leiden")) or kind != "embedding"):
+            bits.append(f"Leiden r={u['resolution']:g}, {a.obs['leiden'].nunique() if 'leiden' in a.obs else '?'} clusters")
+        if p.params["reduce"]:
+            bits.append(f"{p.params['reduce']['n_neighbors']} neighbors")
+    if kind in ("dotplot", "heatmap", "matrixplot", "marker_table"):
+        bits.append(f"markers: {p.params['markers']['method']}")
+    if kind in ("qc_violin", "qc_scatter") and "qc" in p.done:
+        q = p.params["qc"]
+        bits.append("MAD thresholds" if q["mode"] == "mad" else "fixed thresholds")
+        bits.append(f"max {q['max_pct_mt']:g}% mito")
+    if kind == "elbow" and u.get("suggested_pcs"):
+        bits.append(f"suggested {u['suggested_pcs']} PCs, used {u.get('n_pcs')}")
+    if kind == "sweep" and u.get("resolution") is not None:
+        bits.append(f"suggested r={u.get('suggested_resolution')}, used r={u['resolution']:g}")
+    return " · ".join(bits)

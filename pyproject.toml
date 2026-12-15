@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ursoumap"
+version = "0.1.0"
+description = "From a Scanpy .h5ad or Seurat .rds to QC'd, integrated, clustered and annotated single-cell data, with publication plots, a PPTX report, web UI and desktop app"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Ursomics" }]
+dependencies = [
+  "numpy", "scipy", "pandas", "anndata>=0.10", "scanpy>=1.10", "h5py", "matplotlib>=3.7", "scikit-learn",
+  "igraph", "leidenalg", "scikit-misc", "scikit-image", "harmonypy", "python-pptx>=0.6.21", "flask>=2.2", "openpyxl",
+]
+[project.optional-dependencies]
+desktop = ["PySide6>=6.6"]
+scvi = ["scvi-tools>=1.1"]
+scib = ["scib-metrics>=0.5"]
+full = ["PySide6>=6.6", "scvi-tools>=1.1", "scib-metrics>=0.5"]
+dev = ["pytest"]
+[project.scripts]
+um = "ursoumap.cli:main"
+ursoumap = "ursoumap.cli:main"
+[tool.setuptools.packages.find]
+where = ["src"]
+[tool.setuptools.package-data]
+ursoumap = ["web/static/*", "R/*.R"]

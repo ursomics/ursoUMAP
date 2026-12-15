@@ -1,0 +1,161 @@
+"""Which optional packages are installed (Python and R), and one-click installs through conda/mamba (same approach as ursoDATA)."""
+from __future__ import annotations
+import importlib.util, os, shlex, shutil, subprocess, sys, threading, time
+from pathlib import Path
+from typing import Callable, Optional, Sequence
+
+Logger = Callable[[str], None]
+
+# name shown in the UI -> (kind, how to detect, description, conda packages)
+TOOLS = {
+    "scanpy": ("py", "scanpy", "Scanpy (core engine)", ["scanpy"]),
+    "harmonypy": ("py", "harmonypy", "Harmony integration (Python)", ["harmonypy"]),
+    "scvi-tools": ("py", "scvi", "scVI integration (PyTorch)", ["scvi-tools"]),
+    "scib-metrics": ("py", "scib_metrics", "scIB integration benchmark", ["scib-metrics"]),
+    "python-pptx": ("py", "pptx", "PowerPoint report", ["python-pptx"]),
+    "cellbender": ("bin", "cellbender", "CellBender ambient RNA removal", ["cellbender"]),
+    "Rscript": ("bin", "Rscript", "R", ["r-base>=4.3"]),
+    "Seurat": ("r", "Seurat", "Seurat (R)", ["r-seurat>=5", "r-matrix", "r-jsonlite"]),
+    "scDblFinder": ("r", "scDblFinder", "scDblFinder doublets (R)", ["bioconductor-scdblfinder"]),
+    "SoupX": ("r", "SoupX", "SoupX ambient RNA (R)", ["r-soupx"]),
+    "decontX": ("r", "celda", "decontX ambient RNA (R, celda)", ["bioconductor-celda", "bioconductor-genomeinfodbdata"]),
+    "harmony (R)": ("r", "harmony", "Harmony for Seurat (R)", ["r-harmony"]),
+}
+
+
+def _env_bin() -> Path:
+    return Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
+
+
+def _ensure_env_bin_on_path():
+    b = str(_env_bin())
+    if Path(b).is_dir() and b not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = b + os.pathsep + os.environ.get("PATH", "")
+
+
+def find_rscript() -> Optional[str]:
+    _ensure_env_bin_on_path()
+    if os.environ.get("URSO_RSCRIPT") and Path(os.environ["URSO_RSCRIPT"]).exists():
+        return os.environ["URSO_RSCRIPT"]
+    p = shutil.which("Rscript")
+    if p:
+        return p
+    for c in ("/usr/local/bin/Rscript", "/opt/homebrew/bin/Rscript", "/Library/Frameworks/R.framework/Resources/bin/Rscript"):
+        if Path(c).exists():
+            return c
+    return None
+
+
+_R_CACHE: dict = {}
+_R_LOCK = threading.Lock()
+
+
+def r_packages(refresh=False) -> dict:
+    """{package: version or ''} for the R packages ursoUMAP can use (one R call, cached)."""
+    with _R_LOCK:
+        if _R_CACHE and not refresh:
+            return dict(_R_CACHE)
+        _R_CACHE.clear()
+        rs = find_rscript()
+        pk = [v[1] for v in TOOLS.values() if v[0] == "r"]
+        if rs:
+            expr = "for (p in c(%s)) cat(p, tryCatch(as.character(packageVersion(p)), error=function(e) ''), '\\n')" % ",".join(f"'{p}'" for p in pk)
+            try:
+                r = subprocess.run([rs, "--vanilla", "-e", expr], capture_output=True, text=True, timeout=120)
+                for line in r.stdout.splitlines():
+                    parts = line.split()
+                    if parts and parts[0] in pk:
+                        _R_CACHE[parts[0]] = parts[1] if len(parts) > 1 else ""
+            except Exception:
+                pass
+        for p in pk:
+            _R_CACHE.setdefault(p, "")
+        return dict(_R_CACHE)
+
+
+def detect(refresh=False, with_r=True) -> dict:
+    """{tool: version/path or ''}."""
+    _ensure_env_bin_on_path()
+    out = {}
+    rp = r_packages(refresh) if with_r else {}
+    for name, (kind, what, _, _) in TOOLS.items():
+        if kind == "py":
+            out[name] = "yes" if importlib.util.find_spec(what) else ""
+        elif kind == "bin":
+            out[name] = (find_rscript() if what == "Rscript" else shutil.which(what)) or ""
+        else:
+            out[name] = rp.get(what, "")
+    return out
+
+
+def describe() -> dict:
+    return {k: v[2] for k, v in TOOLS.items()}
+
+
+def has(name: str) -> bool:
+    kind, what, _, _ = TOOLS[name]
+    if kind == "py":
+        return importlib.util.find_spec(what) is not None
+    if kind == "bin":
+        return bool(find_rscript() if what == "Rscript" else shutil.which(what))
+    return bool(r_packages().get(what))
+
+
+def conda_exe() -> Optional[str]:
+    cands = [os.environ.get("MAMBA_EXE"), os.environ.get("CONDA_EXE")] + [shutil.which(x) for x in ("mamba", "micromamba", "conda")]
+    root = Path(sys.prefix)
+    if root.parent.name == "envs":
+        root = root.parent.parent
+    for home in (root, Path.home() / "miniforge3", Path.home() / "mambaforge", Path.home() / "miniconda3", Path.home() / "anaconda3"):
+        cands += [str(home / "bin" / x) for x in ("mamba", "conda")] + [str(home / "condabin" / "conda")]
+    for c in cands:
+        if c and Path(c).exists():
+            return c
+    return None
+
+
+def install_info() -> dict:
+    exe = conda_exe()
+    reason = "" if exe else "conda/mamba was not found. Install Miniforge, then create the ursoumap environment (see README)."
+    if not reason and not (Path(sys.prefix) / "conda-meta").is_dir():
+        reason = "ursoUMAP is not running inside a conda environment, so Install cannot add packages to it. Use pip or conda yourself."
+    return dict(available=not reason, reason=reason, conda=exe, prefix=sys.prefix, packages={k: v[3] for k, v in TOOLS.items()})
+
+
+_INSTALL_LOCK = threading.Lock()
+
+
+def install(names: Sequence[str], log: Optional[Logger] = None):
+    log = log or print
+    info = install_info()
+    if not info["available"]:
+        raise RuntimeError(info["reason"])
+    pkgs = list(dict.fromkeys(p for n in names for p in TOOLS[n][3]))
+    with _INSTALL_LOCK:
+        log(f"Installing {', '.join(names)} (this can take several minutes)")
+        run([info["conda"], "install", "-y", "-p", info["prefix"], "-c", "conda-forge", "-c", "bioconda", *pkgs], log=log)
+        r_packages(refresh=True)
+        log("Done.")
+
+
+def run(cmd: Sequence, log: Optional[Logger] = None, cwd=None, check=True) -> int:
+    log = log or print
+    cmd = [str(c) for c in cmd]
+    log("$ " + " ".join(shlex.quote(c) for c in cmd))
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    last = [time.time()]; done = threading.Event(); t0 = time.time()
+
+    def beat():
+        while not done.wait(20):
+            if time.time() - last[0] >= 20:
+                log(f"… still working ({int(time.time() - t0) // 60} min)"); last[0] = time.time()
+    threading.Thread(target=beat, daemon=True).start()
+    try:
+        for line in p.stdout:
+            last[0] = time.time(); log(line.rstrip())
+        rc = p.wait()
+    finally:
+        done.set()
+    if check and rc != 0:
+        raise RuntimeError(f"Command failed (exit {rc}): {cmd[0]}")
+    return rc

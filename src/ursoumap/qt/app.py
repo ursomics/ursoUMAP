@@ -1,0 +1,1071 @@
+"""ursoUMAP desktop app (PySide6 / Qt) for macOS, Windows and Linux. Same layout as the ursoDATA app.
+
+Run:  um desktop      (needs:  pip install PySide6)
+Uses the ursoUMAP engine directly (no web server). Forms are built from schema.py, like the web UI.
+"""
+from __future__ import annotations
+import copy, json, sys, threading, time, warnings
+from pathlib import Path
+
+warnings.filterwarnings("ignore", category=FutureWarning)
+from PySide6.QtCore import Qt, QEvent, QObject, QSettings, QSize, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPalette, QPixmap, QGuiApplication, QDesktopServices
+from PySide6.QtCore import QUrl
+from PySide6.QtWidgets import (
+    QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDockWidget, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
+    QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
+    QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
+    QTabWidget, QVBoxLayout, QWidget, QGroupBox, QToolButton)
+
+from .. import schema as S, __version__
+from ..project import Project, make_branch, write_back, LOCK
+
+MAC, WIN = sys.platform == "darwin", sys.platform.startswith("win")
+STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
+ACCENT = "#d19a66"
+PAGES = S.STEPS + S.EXTRA_PAGES
+PREVIEWS = {
+    "data": [("top_genes", {})],
+    "qc": [("qc_violin", {"stage": "before"}), ("qc_scatter", {"stage": "before"}), ("qc_violin", {"stage": "after"})],
+    "doublets": [("doublet_hist", {})], "normalize": [("hvg", {})],
+    "reduce": [("elbow", {}), ("embedding", {"basis": "X_pca", "color": "@sample"}), ("embedding", {"basis": "X_umap", "color": "@sample"})],
+    "cellcycle": [("cellcycle", {})], "integrate": [("scib", {}), ("integration", {})],
+    "cluster": [("sweep", {}), ("clustree", {}), ("embedding", {"basis": "X_umap", "color": "leiden"}), ("umap_grid", {})],
+    "markers": [("dotplot", {"groupby": "@groupby", "n_genes": 3}), ("embedding", {"basis": "X_umap", "color": "@groupby"})],
+}
+
+
+# --------------------------------------------------------------------------------------------- appearance (as ursoDATA)
+def dark_palette():
+    p = QPalette(); c = QColor
+    for role, col in ((QPalette.Window, "#1c1c1c"), (QPalette.WindowText, "#e6e6e6"), (QPalette.Base, "#262626"), (QPalette.AlternateBase, "#2c2c2c"),
+                      (QPalette.ToolTipBase, "#2b2b2b"), (QPalette.ToolTipText, "#e6e6e6"), (QPalette.Text, "#e6e6e6"), (QPalette.Button, "#2d2d2d"),
+                      (QPalette.ButtonText, "#e6e6e6"), (QPalette.BrightText, "#ffffff"), (QPalette.Highlight, "#2f5f8f"), (QPalette.HighlightedText, "#ffffff"),
+                      (QPalette.Link, "#4fa3f7"), (QPalette.PlaceholderText, "#7d7d7d"), (QPalette.Mid, "#3a3a3a"), (QPalette.Dark, "#141414"), (QPalette.Light, "#3a3a3a")):
+        p.setColor(role, c(col))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        p.setColor(QPalette.Disabled, role, c("#6b6b6b"))
+    return p
+
+
+def apply_appearance(app, mode):
+    hints = app.styleHints()
+    if hasattr(hints, "setColorScheme"):
+        hints.setColorScheme({"dark": Qt.ColorScheme.Dark, "light": Qt.ColorScheme.Light}.get(mode, Qt.ColorScheme.Unknown))
+    if not (MAC or WIN):
+        app.setStyle(QStyleFactory.create("Fusion"))
+        dark = mode == "dark" or (mode == "system" and hasattr(hints, "colorScheme") and hints.colorScheme() == Qt.ColorScheme.Dark)
+        app.setPalette(dark_palette() if dark else app.style().standardPalette())
+
+
+def _indicator_images(chevron=False):
+    import tempfile
+    d = Path(tempfile.gettempdir()) / "ursoumap_ui"; d.mkdir(exist_ok=True)
+    if chevron:
+        cv = d / "chevron.svg"
+        if not cv.exists():
+            cv.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="#9a9a9a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+        return cv.as_posix()
+    chk, dot = d / "check.svg", d / "dot.svg"
+    if not chk.exists():
+        chk.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#1e1e1e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    if not dot.exists():
+        dot.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="{ACCENT}"/></svg>')
+    return chk.as_posix(), dot.as_posix()
+
+
+def scaled(w, k, bold=None):
+    w.setProperty("fscale", k)
+    if bold is not None:
+        w.setProperty("fbold", bold)
+    f = QFont(QApplication.font()); f.setPointSizeF(QApplication.font().pointSizeF() * k)
+    if bold:
+        f.setWeight(QFont.DemiBold)
+    w.setFont(f); return w
+
+
+def h1(t): return scaled(QLabel(t), 1.75, True)
+def h2(t): return scaled(QLabel(t), 1.2, True)
+
+
+def dim(text, wrap=True):
+    l = QLabel(text); l.setWordWrap(wrap); l.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    l.setStyleSheet("color: palette(placeholder-text);"); return l
+
+
+def card(title=None, desc=None):
+    box = QFrame(); box.setObjectName("card")
+    v = QVBoxLayout(box); v.setContentsMargins(20, 16, 20, 18); v.setSpacing(8)
+    if title:
+        v.addWidget(h2(title))
+    if desc:
+        v.addWidget(dim(desc))
+    return box, v
+
+
+def primary(text):
+    b = QPushButton(text); b.setObjectName("primary"); return b
+
+
+def pixmap_from_png(data: bytes):
+    pm = QPixmap(); pm.loadFromData(data, "PNG"); return pm
+
+
+# --------------------------------------------------------------------------------------------- background work
+class Bridge(QObject):
+    line = Signal(str)
+    done = Signal(str, bool, str, object)          # title, ok, error, result
+    image = Signal(object, object)                 # QLabel, bytes or Exception
+    tools = Signal(object, object)                 # detect(), describe()
+
+
+class ImageLabel(QLabel):
+    """Shows a PNG, scaled to the width it gets; click for full size."""
+    def __init__(self):
+        super().__init__(); self._pm = None; self.setAlignment(Qt.AlignCenter); self.setMinimumHeight(120)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred); self.setCursor(Qt.PointingHandCursor)
+    def set_png(self, data):
+        self._pm = pixmap_from_png(data); self._fit()
+    def resizeEvent(self, e):
+        super().resizeEvent(e); self._fit()
+    def _fit(self):
+        if self._pm and not self._pm.isNull():
+            w = max(200, self.width() - 4); pm = self._pm.scaledToWidth(min(w, self._pm.width() * 2), Qt.SmoothTransformation)
+            self.setPixmap(pm); self.setMinimumHeight(min(pm.height(), 900))
+    def mousePressEvent(self, e):
+        if self._pm:
+            d = QLabel(); d.setWindowTitle("Figure"); d.setPixmap(self._pm); d.setAlignment(Qt.AlignCenter)
+            sc = QScrollArea(); sc.setWidget(d); sc.setWindowTitle("Figure"); sc.resize(min(1400, self._pm.width() + 30), min(950, self._pm.height() + 30)); sc.show()
+            self._zoom = sc
+
+
+# --------------------------------------------------------------------------------------------- schema-driven form
+class Form(QWidget):
+    changed = Signal()
+
+    def __init__(self, fields, values, obs_cols=lambda: [], ncols=3, pick_parent=None):
+        super().__init__(); self.fields = fields; self.w = {}; self.rows = {}
+        g = QGridLayout(self); g.setContentsMargins(0, 0, 0, 0); g.setHorizontalSpacing(18); g.setVerticalSpacing(10)
+        r = c = 0
+        for f in fields:
+            if f["type"] == "colormap":
+                continue
+            box = QWidget(); v = QVBoxLayout(box); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(3)
+            val = values.get(f["key"], f["default"])
+            t = f["type"]
+            if t == "bool":
+                w = QCheckBox(f["label"]); w.setChecked(bool(val)); w.toggled.connect(self.changed); v.addWidget(w)
+            else:
+                lab = QLabel(f"<b>{f['label']}</b>"); v.addWidget(lab)
+                if t == "choice":
+                    w = QComboBox()
+                    for k, txt in f["choices"]:
+                        w.addItem(txt, k)
+                    i = w.findData(val); w.setCurrentIndex(max(0, i)); w.currentIndexChanged.connect(self.changed)
+                elif t == "choice_multi":
+                    w = QWidget(); hl = QHBoxLayout(w); hl.setContentsMargins(0, 0, 0, 0); w.boxes = []
+                    for k, txt in f["choices"]:
+                        cb = QCheckBox(txt); cb.setProperty("val", k); cb.setChecked(k in (val or [])); cb.toggled.connect(self.changed)
+                        hl.addWidget(cb); w.boxes.append(cb)
+                    hl.addStretch(1)
+                elif t == "obs":
+                    w = QComboBox(); w.setEditable(True); w.addItem("")
+                    for o in obs_cols():
+                        w.addItem(o)
+                    w.setCurrentText(str(val or "")); w.currentTextChanged.connect(self.changed)
+                elif t == "int":
+                    w = QSpinBox(); w.setRange(int(f.get("min", 0)), int(f.get("max", 10 ** 9))); w.setSingleStep(int(f.get("step", 1))); w.setValue(int(val or 0))
+                    w.valueChanged.connect(self.changed)
+                elif t == "float":
+                    w = QDoubleSpinBox(); w.setDecimals(3); w.setRange(float(f.get("min", 0)), float(f.get("max", 1e9))); w.setSingleStep(float(f.get("step", 0.1)))
+                    w.setValue(float(val or 0)); w.valueChanged.connect(self.changed)
+                elif t == "color":
+                    w = QPushButton(str(val)); w.setProperty("color", str(val)); self._paint(w)
+                    w.clicked.connect(lambda _=False, b=w: self._pick_color(b))
+                elif t in ("file", "dir"):
+                    w = QWidget(); hl = QHBoxLayout(w); hl.setContentsMargins(0, 0, 0, 0)
+                    e = QLineEdit(str(val or "")); hl.addWidget(e, 1); bt = QPushButton("Choose…"); hl.addWidget(bt); w.edit = e
+                    e.editingFinished.connect(self.changed)
+                    def pick(_=False, e=e, t=t):
+                        start = e.text() or str(Path.home())
+                        p = QFileDialog.getExistingDirectory(pick_parent, "Choose a folder", start) if t == "dir" else \
+                            QFileDialog.getOpenFileName(pick_parent, "Choose a file", start, "Single-cell data (*.h5ad *.rds *.h5 *.loom);;All files (*)")[0]
+                        if p:
+                            e.setText(p); self.changed.emit()
+                    bt.clicked.connect(pick)
+                else:
+                    w = QLineEdit(str(val if val is not None else "")); w.editingFinished.connect(self.changed)
+                v.addWidget(w)
+            if f.get("help"):
+                hl_ = dim(f["help"]); scaled(hl_, 0.85); v.addWidget(hl_)
+            v.addStretch(1)
+            span = ncols if t in ("file", "dir", "choice_multi") else 1
+            if c + span > ncols:
+                r += 1; c = 0
+            g.addWidget(box, r, c, 1, span); c += span
+            if c >= ncols:
+                r += 1; c = 0
+            self.w[f["key"]] = w; self.rows[f["key"]] = box
+        for i in range(ncols):
+            g.setColumnStretch(i, 1)
+        self.changed.connect(self._when); self._when()
+
+    def _paint(self, b):
+        c = b.property("color"); b.setText(c); b.setStyleSheet(f"QPushButton{{background:{c};color:{'#000' if QColor(c).lightness() > 128 else '#fff'};}}")
+
+    def _pick_color(self, b):
+        c = QColorDialog.getColor(QColor(b.property("color")), self)
+        if c.isValid():
+            b.setProperty("color", c.name()); self._paint(b); self.changed.emit()
+
+    def values(self):
+        out = {}
+        for f in self.fields:
+            w = self.w.get(f["key"])
+            if w is None:
+                continue
+            t = f["type"]
+            if t == "bool":
+                out[f["key"]] = w.isChecked()
+            elif t == "choice":
+                out[f["key"]] = w.currentData()
+            elif t == "choice_multi":
+                out[f["key"]] = [b.property("val") for b in w.boxes if b.isChecked()]
+            elif t == "obs":
+                out[f["key"]] = w.currentText()
+            elif t in ("int", "float"):
+                out[f["key"]] = w.value()
+            elif t == "color":
+                out[f["key"]] = w.property("color")
+            elif t in ("file", "dir"):
+                out[f["key"]] = w.edit.text()
+            else:
+                out[f["key"]] = w.text()
+        return out
+
+    def set_value(self, key, v):
+        w = self.w.get(key)
+        if isinstance(w, QDoubleSpinBox) or isinstance(w, QSpinBox):
+            w.setValue(v)
+        elif isinstance(w, QLineEdit):
+            w.setText(str(v))
+        elif hasattr(w, "edit"):
+            w.edit.setText(str(v))
+
+    def _when(self):
+        vals = self.values()
+        for f in self.fields:
+            if f.get("when") and f["key"] in self.rows:
+                ok = all((any(x in want for x in vals.get(k)) if isinstance(vals.get(k), list) else vals.get(k) in want) for k, want in f["when"].items())
+                self.rows[f["key"]].setVisible(ok)
+
+
+# --------------------------------------------------------------------------------------------- main window
+class Main(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("ursoUMAP"); self.resize(1400, 920); self.setMinimumSize(1080, 720)
+        self.settings = QSettings("ursoSOFT", "ursoUMAP")
+        self.bridge = Bridge(); self.bridge.line.connect(self.log); self.bridge.done.connect(self._task_done); self.bridge.image.connect(self._image_ready); self.bridge.tools.connect(self._show_tools)
+        self.p = Project(Path.home() / "ursoumap_out"); self.root = self.p
+        self.p.listeners.append(self.bridge.line.emit)
+        self.busy = False; self.forms = {}; self.style = copy.deepcopy(self.p.style); self.report_sel = None
+        self._build(); self.go("data")
+
+    # ------------------------------------------------------------ chrome
+    def _build(self):
+        self._style()
+        root = QWidget(); hl = QHBoxLayout(root); hl.setContentsMargins(0, 0, 0, 0); hl.setSpacing(0)
+        side = QFrame(); side.setObjectName("sidein"); side.setMinimumWidth(270); self.side = side
+        sv = QVBoxLayout(side); sv.setContentsMargins(14, 16, 14, 12); sv.setSpacing(10)
+        br = QHBoxLayout(); logo = QLabel(); pm = QPixmap(str(STATIC / "logo.png"))
+        if not pm.isNull():
+            logo.setPixmap(pm.scaled(34, 34, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        br.addWidget(logo); t = QLabel(f"<b>urso</b><b style='color:{ACCENT}'>UMAP</b><br><span style='color:gray'>.h5ad / .rds → clusters &amp; report</span>")
+        scaled(t, 1.15); br.addWidget(t, 1); sv.addLayout(br)
+        self.branch_box = QComboBox(); self.branch_box.setToolTip("Main project or one of its branches (Subset & recluster)")
+        self.branch_box.activated.connect(lambda i: self.switch_branch(self.branch_box.itemData(i))); sv.addWidget(self.branch_box); self.branch_box.hide()
+        self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setFocusPolicy(Qt.NoFocus)
+        for pg in PAGES:
+            it = QListWidgetItem(f"{pg['n']}   {pg['title']}"); it.setData(Qt.UserRole, pg["key"]); self.nav.addItem(it)
+        self.nav.currentRowChanged.connect(lambda r: self.go(PAGES[r]["key"]) if r >= 0 else None)
+        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sv.addWidget(self.nav)
+        self.run_side = primary("▶  Run remaining steps"); self.run_side.setMinimumHeight(36); self.run_side.clicked.connect(self.run_remaining); sv.addWidget(self.run_side)
+        sv.addSpacing(6)
+        tl = QLabel("THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:600;letter-spacing:1px"); scaled(tl, 0.8); sv.addWidget(tl)
+        self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(2); sv.addLayout(self.tool_box); sv.addStretch(1)
+        ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
+        ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); ssc.setFixedWidth(300); hl.addWidget(ssc)
+        self.stack = QStackedWidget(); hl.addWidget(self.stack, 1)
+        self.setCentralWidget(root)
+        dock = QDockWidget("Output", self); dock.setObjectName("dock"); dock.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable)
+        self.tabs = QTabWidget(); self.tabs.setDocumentMode(True)
+        self.out = QPlainTextEdit(readOnly=True); self.out.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont)); self.out.setMaximumBlockCount(20000)
+        self.problems = QListWidget()
+        self.tabs.addTab(self.out, "Output"); self.tabs.addTab(self.problems, "Problems")
+        dock.setWidget(self.tabs); dock.setTitleBarWidget(QWidget()); self.addDockWidget(Qt.BottomDockWidgetArea, dock); self.dock = dock
+        QTimer.singleShot(0, lambda: self.resizeDocks([dock], [150], Qt.Vertical))
+        self.status = QStatusBar(); self.setStatusBar(self.status)
+        self._menus()
+        threading.Thread(target=self._detect_tools, daemon=True).start()
+
+    def _style(self):
+        pt = QApplication.font().pointSizeF(); ind = max(22, int(pt * 1.6)); rad = ind // 2 + 1; chk, dot = _indicator_images(); chev = _indicator_images(True)
+        ch = int(pt * 2.3); px = max(10, int(pt * 0.8))
+        self.setStyleSheet(f"""
+            #side, #sidein {{ border-right: 1px solid palette(mid); }}
+            #nav {{ border: none; background: transparent; outline: 0; }}
+            #nav::item {{ border-radius: 8px; padding: 4px 8px; margin: 1px 0; }}
+            #nav::item:selected {{ background: palette(highlight); color: palette(highlighted-text); }}
+            #card {{ border: 1px solid palette(mid); border-radius: 10px; }}
+            QPushButton#primary {{ background: {ACCENT}; color: #1e1e1e; border: none; border-radius: 6px; padding: 6px 16px; font-weight: 600; }}
+            QPushButton#primary:hover {{ background: #e0ad7c; }} QPushButton#primary:disabled {{ background: #6b5a48; color: #333; }}
+            QCheckBox {{ spacing: 8px; }}
+            QCheckBox::indicator, QAbstractItemView::indicator {{ width: {ind}px; height: {ind}px; border: 2px solid #8a8a8a; border-radius: 5px; background: palette(base); }}
+            QCheckBox::indicator:hover {{ border-color: {ACCENT}; }}
+            QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; image: url({chk}); }}
+            QPushButton {{ min-height: {ch}px; padding: 0 {px}px; border: 1px solid palette(mid); border-radius: 7px; background: palette(button); }}
+            QPushButton:hover {{ border-color: {ACCENT}; }}
+            QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{ min-height: {ch}px; padding: 0 {px}px; border: 1px solid palette(mid); border-radius: 7px; background: palette(base); }}
+            QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border: 1px solid {ACCENT}; }}
+            QComboBox::drop-down {{ border: none; width: {ch}px; }} QComboBox::down-arrow {{ image: url({chev}); width: {ind}px; height: {ind}px; }}
+            QLabel#help {{ border: 1px solid palette(mid); border-radius: 8px; padding: 10px 12px; }}
+            QTableWidget {{ border: 1px solid palette(mid); border-radius: 6px; }}
+        """)
+
+    def _menus(self):
+        mb = self.menuBar()
+        f = mb.addMenu("&File")
+        f.addAction("Open data file (.h5ad / .rds)…", self.open_data, QKeySequence.Open)
+        f.addAction("Open project folder…", self.open_project)
+        f.addSeparator(); f.addAction("Show output folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.p.outdir))))
+        f.addSeparator(); f.addAction("Quit", self.close, QKeySequence.Quit)
+        r = mb.addMenu("&Run")
+        a = r.addAction("Run this step", lambda: self.run_step(self.cur) if self.cur in S.STEP else None); a.setShortcut(QKeySequence("Ctrl+Return"))
+        r.addAction("Run remaining steps", self.run_remaining)
+        r.addAction("Make standard figures", self.standard_figures)
+        v = mb.addMenu("&View")
+        for pg in PAGES:
+            a = v.addAction(pg["title"], lambda k=pg["key"]: self.go(k))
+            if pg["n"] <= 9:
+                a.setShortcut(QKeySequence(f"Ctrl+{pg['n']}"))
+        v.addSeparator(); a = v.addAction("Show / hide output", lambda: self.dock.setVisible(not self.dock.isVisible())); a.setShortcut(QKeySequence("Ctrl+J"))
+        ap = v.addMenu("Appearance")
+        for m, lbl in (("system", "Match system"), ("light", "Light"), ("dark", "Dark")):
+            ap.addAction(lbl, lambda m=m: (self.settings.setValue("appearance", m), apply_appearance(QApplication.instance(), m), self._style()))
+        v.addSeparator()
+        v.addAction("Zoom in", lambda: self.zoom(1), QKeySequence.ZoomIn); v.addAction("Zoom out", lambda: self.zoom(-1), QKeySequence.ZoomOut)
+        v.addAction("Actual size", lambda: self.zoom(0), QKeySequence("Ctrl+0"))
+        h = mb.addMenu("&Help"); h.addAction("Open web UI in browser", self.open_web); h.addAction("About ursoUMAP", self.about)
+
+    def zoom(self, d):
+        app = QApplication.instance(); f = QFont(app.font())
+        size = default_font_size() if d == 0 else f.pointSizeF() * (1.1 if d > 0 else 1 / 1.1)
+        f.setPointSizeF(round(max(10.0, min(40.0, size)), 1)); app.setFont(f); self.settings.setValue("font_size", f.pointSizeF())
+        base = f.pointSizeF()
+        for w in QApplication.allWidgets():
+            k = w.property("fscale")
+            if k:
+                ff = QFont(f); ff.setPointSizeF(base * float(k))
+                if w.property("fbold"):
+                    ff.setWeight(QFont.DemiBold)
+                w.setFont(ff)
+        self._style(); self.update_nav()
+
+    def about(self):
+        QMessageBox.about(self, "ursoUMAP", f"<b>ursoUMAP {__version__}</b><br>QC, integration, clustering, markers, figures and PPTX reports "
+                                            "from Scanpy .h5ad or Seurat .rds.<br><br>© 2026 Ursus (@ursomics). MIT licence.")
+
+    def open_web(self):
+        import subprocess
+        subprocess.Popen([sys.executable, "-m", "ursoumap.cli", "web"])
+
+    # ------------------------------------------------------------ helpers
+    def log(self, s):
+        self.out.appendPlainText(str(s))
+        if str(s).startswith("ERROR"):
+            self.problems.addItem(str(s)); self.tabs.setTabText(1, f"Problems ({self.problems.count()})")
+
+    def obs_cols(self, cat=True):
+        return [c["name"] for c in self.p.obs_columns() if c["categorical"] or not cat]
+
+    def _detect_tools(self):
+        from ..tools import detect, describe
+        d = detect(); desc = describe()
+        self.bridge.tools.emit(d, desc)
+
+    def _show_tools(self, d, desc):
+        while self.tool_box.count():
+            w = self.tool_box.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        for k, v in d.items():
+            l = QLabel(f"<span style='color:{'#3fb950' if v else '#f0716b'}'>●</span>&nbsp; {k}"); l.setToolTip(desc[k]); scaled(l, 0.9)
+            self.tool_box.addWidget(l)
+
+    def page(self, title, sub):
+        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
+        w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(36, 24, 36, 30); v.setSpacing(14)
+        v.addWidget(h1(title)); v.addWidget(dim(sub)); sc.setWidget(w); sc.body = v
+        return sc
+
+    def update_nav(self):
+        st = self.p.status()
+        for i, pg in enumerate(PAGES):
+            k = pg["key"]; x = st.get(k, {})
+            if k in S.STEP:
+                sub = ("⚠ out of date · " if x.get("stale") else "") + (x["summary"] if (x.get("done") or x.get("skipped")) else pg["sub"])
+                mark = "✓ " if x.get("done") and not x.get("stale") else ""
+            else:
+                sub = {"plots": f"{len(self.p.figures)} figures saved", "report": "PPTX, tables, objects",
+                       "subset": f"branch {self.p.branch}" if self.p.branch else f"{len(self.root.branches)} branch" + ("" if len(self.root.branches) == 1 else "es")}[k]; mark = ""
+            sub = sub if len(sub) < 42 else sub[:40] + "…"
+            self.nav.item(i).setText(f"{pg['n']}   {mark}{pg['title']}\n      {sub}")
+            self.nav.item(i).setSizeHint(QSize(200, self.nav.fontMetrics().lineSpacing() * 2 + 14))
+        self.nav.setFixedHeight(sum(self.nav.sizeHintForRow(i) + 2 for i in range(self.nav.count())) + 6)
+        self.branch_box.clear(); self.branch_box.addItem("main project", "")
+        for b in self.root.branches:
+            self.branch_box.addItem(f"branch: {b}", b)
+        self.branch_box.setCurrentIndex(max(0, self.branch_box.findData(self.p.branch or "")))
+        self.branch_box.setVisible(bool(self.root.branches))
+        self.setWindowTitle(f"ursoUMAP — {self.p.name}" + (f"  [{self.p.outdir}]" if self.p.adata is not None else ""))
+
+    def go(self, key):
+        self.cur = key
+        i = [p["key"] for p in PAGES].index(key)
+        if self.nav.currentRow() != i:
+            self.nav.blockSignals(True); self.nav.setCurrentRow(i); self.nav.blockSignals(False)
+        old = self.stack.currentWidget()
+        pg = PAGES[i]
+        w = self.page(pg["title"], (f"Branch {self.p.branch} · " if self.p.branch else "") + pg["sub"])
+        if key in S.STEP:
+            self._page_step(w.body, S.STEP[key])
+        else:
+            getattr(self, f"_page_{key}")(w.body)
+        w.body.addStretch(1)
+        self.stack.addWidget(w); self.stack.setCurrentWidget(w)
+        if old is not None:
+            self.stack.removeWidget(old); old.deleteLater()
+        self.update_nav()
+
+    # ------------------------------------------------------------ background tasks
+    def task(self, title, fn, after=None):
+        if self.busy:
+            QMessageBox.information(self, "Busy", "Something is still running. Wait for it to finish."); return
+        self.busy = True; self.run_side.setEnabled(False); self.status.showMessage(f"{title}…"); self.dock.show()
+        self.log(f"── {title}")
+        self._after = after
+
+        def t():
+            try:
+                res = fn(); self.bridge.done.emit(title, True, "", res)
+            except BaseException as e:  # noqa
+                import traceback
+                self.bridge.line.emit(traceback.format_exc()); self.bridge.done.emit(title, False, f"{type(e).__name__}: {e}", None)
+        threading.Thread(target=t, daemon=True).start()
+
+    def _task_done(self, title, ok, err, res):
+        self.busy = False; self.run_side.setEnabled(True)
+        if ok:
+            self.status.showMessage(f"✓ {title}", 8000)
+        else:
+            self.log("ERROR: " + err); self.status.showMessage(f"✗ {title}: {err}", 15000)
+            QMessageBox.warning(self, title, err)
+        after = getattr(self, "_after", None); self._after = None
+        if after and ok:
+            after(res)
+        else:
+            self.go(self.cur)
+
+    def render_image(self, label, kind, args, style=None, dpi=110):
+        from ..plots import preview_png
+        p = self.p
+
+        def t():
+            try:
+                with LOCK:
+                    data = preview_png(p, kind, args, style if style is not None else p.style, dpi=dpi)
+                self.bridge.image.emit(label, data)
+            except Exception as e:
+                self.bridge.image.emit(label, e)
+        threading.Thread(target=t, daemon=True).start()
+
+    def _image_ready(self, label, data):
+        try:
+            if isinstance(data, Exception):
+                label.setText(str(data)); label.setWordWrap(True)
+            else:
+                label.set_png(data)
+        except RuntimeError:
+            pass  # the page was closed
+
+    # ------------------------------------------------------------ project
+    def open_data(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Open single-cell data", str(Path.home()), "Single-cell data (*.h5ad *.rds *.h5 *.loom)")
+        if f:
+            self.new_project(f)
+
+    def new_project(self, f):
+        base = Path(f).with_suffix("")
+        self.p = Project(str(base) + "_ursoumap", name=base.name); self.p.params["data"]["path"] = f; self.root = self.p
+        self.p.listeners.append(self.bridge.line.emit); self.style = copy.deepcopy(self.p.style); self.report_sel = None
+        self.go("data")
+
+    def open_project(self):
+        d = QFileDialog.getExistingDirectory(self, "Open an ursoUMAP project folder (with project.json)", str(Path.home()))
+        if not d:
+            return
+        if not (Path(d) / "project.json").exists():
+            QMessageBox.warning(self, "Open project", f"No project.json in {d}"); return
+
+        def load():
+            return Project.load(d)
+
+        def done(p):
+            self.p = p; p.listeners.append(self.bridge.line.emit)
+            self.root = Project.load(p.parent, load_data=False) if p.parent else p
+            self.style = copy.deepcopy(p.style); self.report_sel = None
+            self.go("cluster" if "cluster" in p.done else "data")
+        self.task(f"Open {d}", load, done)
+
+    def switch_branch(self, name):
+        if (name or None) == self.p.branch:
+            return
+        target = self.root.outdir / "branches" / name if name else self.root.outdir
+
+        def load():
+            return Project.load(target)
+
+        def done(p):
+            self.p = p; p.listeners.append(self.bridge.line.emit)
+            if not name:
+                self.root = p
+            self.style = copy.deepcopy(p.style); self.report_sel = None; self.go(self.cur)
+        self.task(f"Switch to {'branch ' + name if name else 'main project'}", load, done)
+
+    # ------------------------------------------------------------ step pages
+    def _page_step(self, v, s):
+        p = self.p
+        c, cv = card("About this step"); hl = QLabel(s.get("intro", "")); hl.setWordWrap(True); hl.setObjectName("help"); cv.addWidget(hl); v.addWidget(c)
+        if s["key"] == "data":
+            c, cv = card("Project", f"Output folder: {p.outdir}" + (f" · {p.adata.n_obs:,} cells × {p.adata.n_vars:,} genes loaded" if p.adata is not None else ""))
+            row = QHBoxLayout(); b1 = QPushButton("Open data file…"); b1.clicked.connect(self.open_data); b2 = QPushButton("Open project folder…")
+            b2.clicked.connect(self.open_project); row.addWidget(b1); row.addWidget(b2); row.addStretch(1); cv.addLayout(row); v.addWidget(c)
+        c, cv = card("Settings")
+        form = Form(s["fields"], p.params[s["key"]], self.obs_cols, pick_parent=self); self.forms[s["key"]] = form; cv.addWidget(form)
+        if s["key"] == "data":
+            def autofill():
+                vals = form.values(); f = vals.get("path")
+                if f and vals.get("outdir") in ("", "ursoumap_out", str(Path.home() / "ursoumap_out")):
+                    form.set_value("outdir", str(Path(f).with_suffix("")) + "_ursoumap"); form.set_value("name", Path(f).stem)
+            form.changed.connect(autofill)
+        row = QHBoxLayout()
+        b = primary(f"▶  Run {s['title']}"); b.clicked.connect(lambda: self.run_step(s["key"])); row.addWidget(b)
+        if s["key"] != "data":
+            b2 = QPushButton("Run this and all later steps"); b2.clicked.connect(lambda: self.run_from(s["key"])); row.addWidget(b2)
+        row.addStretch(1); cv.addLayout(row); v.addWidget(c)
+        d = p.done.get(s["key"])
+        c, cv = card("Result" + ("  (out of date: an earlier step was re-run)" if d and d.get("stale") else ""))
+        if not d or p.adata is None:
+            cv.addWidget(dim("Not run yet."))
+        else:
+            cv.addWidget(QLabel(f"<b style='color:#3fb950'>{d.get('summary', '')}</b> &nbsp; · &nbsp; {d.get('n_cells', 0):,} cells · {d.get('n_genes', 0):,} genes · "
+                                f"{d.get('time', '')} s · {d.get('at', '')}"))
+            self._result_extra(cv, s["key"], d)
+            grid = QGridLayout(); grid.setSpacing(12); n = 0
+            for kind, args in PREVIEWS.get(s["key"], []):
+                args = self._resolve(args)
+                if args.get("color") and args["color"] not in p.adata.obs:
+                    args.pop("color")
+                box, bv = card(); hdr = QHBoxLayout()
+                lbl = S.PLOT[kind]["label"] + (f" · {args['color']}" if args.get("color") else "") + (f" · {args['stage']}" if args.get("stage") else "")
+                hdr.addWidget(QLabel(f"<b>{lbl}</b>"), 1)
+                sb = QPushButton("Save figure"); sb.setObjectName("small"); sb.clicked.connect(lambda _=False, k=kind, a=args: self.save_fig(k, a)); hdr.addWidget(sb)
+                eb = QPushButton("Edit in Plot studio"); eb.clicked.connect(lambda _=False, k=kind, a=args: self.edit_in_studio(k, a)); hdr.addWidget(eb)
+                bv.addLayout(hdr); im = ImageLabel(); im.setText("drawing…"); bv.addWidget(im)
+                wide = kind in ("integration", "umap_grid", "dotplot", "scib")
+                if wide:
+                    if n % 2:
+                        n += 1
+                    grid.addWidget(box, n // 2, 0, 1, 2); n += 2
+                else:
+                    grid.addWidget(box, n // 2, n % 2); n += 1
+                self.render_image(im, kind, args, dpi=120)
+            cv.addLayout(grid)
+        v.addWidget(c)
+        if s["key"] == "markers" and p.adata is not None:
+            self._labels_card(v)
+
+    def _resolve(self, a):
+        sk = self.p.params["data"].get("sample_key"); gb = self.p.params["markers"].get("groupby") or "leiden"
+        return {k: (sk or "leiden") if v == "@sample" else gb if v == "@groupby" else v for k, v in a.items()}
+
+    def _result_extra(self, cv, key, d):
+        import pandas as pd
+        rows = None
+        if key in ("qc", "doublets") and d.get("per_sample"):
+            rows = d["per_sample"]
+        elif key == "integrate" and d.get("scib"):
+            from ..steps.integrate import LABEL
+            rows = [{"embedding": LABEL.get(r["embedding"], r["embedding"]), **{k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items() if k != "embedding"}}
+                    for r in d["scib"]]
+            cv.addWidget(dim(f"Used for clustering: {LABEL.get(d.get('used'), d.get('used'))}. Higher is better for every score."))
+        elif key == "cluster" and d.get("sweep"):
+            rows = [dict(resolution=r["resolution"], clusters=r["n_clusters"], silhouette=r["silhouette"], ari_vs_previous=r["ari_prev"],
+                         tiny_clusters=r["tiny_clusters"]) for r in d["sweep"]]
+            cv.addWidget(dim(f"Suggested resolution {d.get('suggested')}; using {d.get('resolution')}. Double-click a row to use that resolution."))
+        elif key == "reduce":
+            cv.addWidget(dim(f"Suggested {d.get('suggested_pcs')} PCs, using {d.get('n_pcs')}. Set “PCs to use” and run again to change it."))
+        elif key == "markers":
+            gb = d.get("groupby", "leiden")
+            f = self.p.outdir / "tables" / f"markers_{gb}.csv"
+            if f.exists():
+                from ..steps.cluster import top_table
+                t = top_table(pd.read_csv(f, dtype={"cluster": str}), self.p.params["markers"]["top_n"])
+                rows = t.to_dict("records")
+                l = QLabel(f"Tables (CSV and TSV) in <a href='{QUrl.fromLocalFile(str(f.parent)).toString()}'>{f.parent}</a>: markers_{gb}, markers_{gb}_top{self.p.params['markers']['top_n']}, annotation_template_{gb}")
+                l.setOpenExternalLinks(True); l.setWordWrap(True); cv.addWidget(l)
+        if rows:
+            tw = self.table(rows); cv.addWidget(tw)
+            if key == "cluster":
+                tw.cellDoubleClicked.connect(lambda r, c: (self.forms["cluster"].set_value("resolution", float(tw.item(r, 0).text())), self.run_step("cluster")))
+
+    def table(self, rows, max_h=320):
+        cols = list(rows[0].keys())
+        tw = QTableWidget(len(rows), len(cols)); tw.setHorizontalHeaderLabels([str(c) for c in cols]); tw.verticalHeader().hide()
+        for i, r in enumerate(rows):
+            for j, c in enumerate(cols):
+                v = r.get(c); it = QTableWidgetItem("" if v is None else str(v)); it.setFlags(it.flags() & ~Qt.ItemIsEditable); tw.setItem(i, j, it)
+        tw.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch if len(cols) <= 8 else QHeaderView.ResizeToContents)
+        tw.setMaximumHeight(max_h); tw.setMinimumHeight(min(max_h, 34 * (len(rows) + 1)))
+        return tw
+
+    def run_step(self, key):
+        p = self.p
+        if key in self.forms:
+            p.params[key] = S.coerce(key, {**p.params[key], **self.forms[key].values()})
+        if key == "data" and p.params["data"]["outdir"] != str(p.outdir):
+            pass
+        self.task(S.STEP[key]["title"], lambda: p.run_step(key), lambda _: self.go(key))
+
+    def run_from(self, key):
+        p = self.p
+        if key in self.forms:
+            p.params[key] = S.coerce(key, {**p.params[key], **self.forms[key].values()})
+        steps = S.STEP_KEYS[S.STEP_KEYS.index(key):]
+        self.task("Run " + " → ".join(S.STEP[s]["title"] for s in steps), lambda: p.run_all(steps), lambda _: self.go(steps[-1]))
+
+    def run_remaining(self):
+        p = self.p
+        if self.cur in self.forms:
+            p.params[self.cur] = S.coerce(self.cur, {**p.params[self.cur], **self.forms[self.cur].values()})
+        steps = [s for s in S.STEP_KEYS if s not in p.done or p.done[s].get("stale")]
+        if not steps:
+            self.status.showMessage("Every step is up to date.", 5000); return
+        self.task("Run remaining steps", lambda: p.run_all(steps), lambda _: self.go(steps[-1]))
+
+    def save_fig(self, kind, args, style=None, name=None, title=None):
+        from ..plots import save_figure
+        p = self.p
+        self.task("Save figure", lambda: save_figure(p, kind, args, style if style is not None else p.style, name=name or None, title=title or None),
+                  lambda rec: (self.status.showMessage("Saved " + ", ".join(Path(f).name for f in rec["files"].values()), 8000), self.update_nav(),
+                               self.go(self.cur) if self.cur in ("plots", "report") else None))
+
+    def edit_in_studio(self, kind, args):
+        self.studio_plot = (kind, dict(args)); self.go("plots")
+
+    def standard_figures(self):
+        from ..plots import standard_figures
+        p = self.p
+        self.task("Make standard figures", lambda: standard_figures(p), lambda _: (setattr(self, "report_sel", None), self.go("report")))
+
+    # ------------------------------------------------------------ labels (step 9)
+    def _labels_card(self, v):
+        p = self.p
+        c, cv = card("Cluster labels", "Type a name for each cluster, paste a column from Excel (Ctrl/Cmd+V into the Label column), or import a "
+                                       "cluster,cell_type CSV/TSV (for example ursoTYPE's result). Clusters left empty keep their number.")
+        row = QHBoxLayout()
+        gb = QComboBox(); gb.addItems(self.obs_cols()); gb.setCurrentText(p.params["markers"].get("groupby") or "leiden")
+        col = QComboBox(); col.setEditable(True); col.addItems(list(p.labels) or ["cell_type"]); col.setCurrentText(list(p.labels)[-1] if p.labels else "cell_type")
+        row.addWidget(QLabel("Clusters column")); row.addWidget(gb); row.addWidget(QLabel("Save labels as")); row.addWidget(col, 1); cv.addLayout(row)
+        tw = QTableWidget(); tw.setColumnCount(4); tw.setHorizontalHeaderLabels(["Cluster", "Cells", "Label", "Top markers"]); tw.verticalHeader().hide()
+        tw.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch); tw.setMinimumHeight(320); cv.addWidget(tw)
+
+        def fill():
+            g = gb.currentText()
+            if g not in p.adata.obs:
+                tw.setRowCount(0); return
+            cats = p.categories(g); cur = p.labels.get(col.currentText(), {})
+            cur = cur.get("map", {}) if cur.get("groupby") == g else {}
+            top = {}
+            f = p.outdir / "tables" / f"markers_{g}.csv"
+            if f.exists():
+                import pandas as pd
+                from ..steps.cluster import top_table
+                t = top_table(pd.read_csv(f, dtype={"cluster": str}), 8); top = {c_: ", ".join(x for x in t[c_] if x) for c_ in t.columns}
+            tw.setRowCount(len(cats))
+            for i, c_ in enumerate(cats):
+                for j, val in enumerate((c_["name"], f"{c_['n']:,}", cur.get(c_["name"], ""), top.get(c_["name"], ""))):
+                    it = QTableWidgetItem(val)
+                    if j != 2:
+                        it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                    tw.setItem(i, j, it)
+        gb.currentTextChanged.connect(fill); col.currentTextChanged.connect(fill); fill()
+
+        def paste_handler(e, orig=tw.keyPressEvent):
+            if e.matches(QKeySequence.Paste):
+                lines = [l.split("\t")[-1].strip() for l in QGuiApplication.clipboard().text().splitlines()]
+                r0 = max(0, tw.currentRow())
+                for k, l in enumerate(lines):
+                    if r0 + k < tw.rowCount():
+                        tw.item(r0 + k, 2).setText(l)
+                return
+            orig(e)
+        tw.keyPressEvent = paste_handler
+
+        def imp():
+            f, _ = QFileDialog.getOpenFileName(self, "Import labels", str(p.outdir), "Tables (*.csv *.tsv *.txt *.xlsx)")
+            if not f:
+                return
+            try:
+                m, g, _ = p.read_labels(f)
+            except Exception as e:
+                QMessageBox.warning(self, "Import", str(e)); return
+            if g and gb.findText(g) >= 0:
+                gb.setCurrentText(g)
+            hit = 0
+            for i in range(tw.rowCount()):
+                k = tw.item(i, 0).text()
+                if k in m:
+                    tw.item(i, 2).setText(m[k]); hit += 1
+            self.status.showMessage(f"{hit} of {len(m)} labels matched. Check them, then Apply.", 10000)
+
+        def apply():
+            m = {tw.item(i, 0).text(): tw.item(i, 2).text().strip() for i in range(tw.rowCount()) if tw.item(i, 2).text().strip()}
+            try:
+                with LOCK:
+                    name = p.set_labels(col.currentText().strip() or "cell_type", gb.currentText(), m)
+                self.status.showMessage(f"Saved as '{name}'. Color any plot by it.", 8000); self.go("markers")
+            except Exception as e:
+                QMessageBox.warning(self, "Labels", str(e))
+
+        def export():
+            f, _ = QFileDialog.getSaveFileName(self, "Export labels", str(p.outdir / "tables" / f"labels_{col.currentText() or 'cell_type'}.csv"), "CSV (*.csv)")
+            if f:
+                import pandas as pd
+                pd.DataFrame([dict(groupby=gb.currentText(), cluster=tw.item(i, 0).text(), cell_type=tw.item(i, 2).text()) for i in range(tw.rowCount())]).to_csv(f, index=False)
+        row = QHBoxLayout()
+        for txt, fn in (("Import CSV/TSV/Excel…", imp), ("Clear", lambda: [tw.item(i, 2).setText("") for i in range(tw.rowCount())]), ("Export as CSV…", export)):
+            b = QPushButton(txt); b.clicked.connect(fn); row.addWidget(b)
+        row.addStretch(1); a = primary("Apply labels"); a.clicked.connect(apply); row.addWidget(a); cv.addLayout(row)
+        v.addWidget(c)
+
+    # ------------------------------------------------------------ plot studio
+    def _page_plots(self, v):
+        p = self.p
+        if p.adata is None:
+            v.addWidget(dim("Open and run a dataset first.")); return
+        kinds = [k for k in S.PLOT_KINDS if k["after"] == "data" or p.status().get(k["after"], {}).get("done")]
+        kind, args = getattr(self, "studio_plot", (None, {}))
+        if kind not in [k["key"] for k in kinds]:
+            kind, args = ("embedding", {"basis": "X_umap", "color": "leiden"}) if "X_umap" in p.adata.obsm else (kinds[0]["key"], {})
+        self.studio_plot = (kind, args)
+        split = QSplitter(); left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0)
+        c, cv = card("Figure"); kc = QComboBox()
+        for k in kinds:
+            kc.addItem(k["label"], k["key"])
+        kc.setCurrentIndex(kc.findData(kind)); cv.addWidget(kc)
+        self.arg_box = QVBoxLayout(); cv.addLayout(self.arg_box); lv.addWidget(c)
+        groups = list(dict.fromkeys(f["group"] for f in S.STYLE_FIELDS))
+        self.style_forms = []
+        for g in groups:
+            c, cv = card(g)
+            f = Form([x for x in S.STYLE_FIELDS if x["group"] == g], self.style, ncols=2); f.changed.connect(self._studio_changed); self.style_forms.append(f); cv.addWidget(f)
+            if g == "Colors":
+                self.color_box = QGridLayout(); cv.addLayout(self.color_box)
+            lv.addWidget(c)
+        row = QHBoxLayout(); b = QPushButton("Save as project style"); b.clicked.connect(lambda: (setattr(p, "style", S.coerce_style(self.style)), p.save(),
+                                                                                                  self.status.showMessage("Saved as the project style", 5000)))
+        r = QPushButton("Reset style"); r.clicked.connect(lambda: (setattr(self, "style", copy.deepcopy(S.STYLE_DEFAULTS)), self.go("plots")))
+        row.addWidget(b); row.addWidget(r); lv.addLayout(row); lv.addStretch(1)
+        lsc = QScrollArea(); lsc.setWidgetResizable(True); lsc.setWidget(left); lsc.setMinimumWidth(430); lsc.setFrameShape(QFrame.NoFrame)
+        right = QWidget(); rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout(); self.fname = QLineEdit(); self.fname.setPlaceholderText("file name (optional)"); self.ftitle = QLineEdit(); self.ftitle.setPlaceholderText("slide title (optional)")
+        sb = primary("Save figure"); sb.clicked.connect(lambda: self.save_fig(self.studio_plot[0], self.studio_plot[1], S.coerce_style(self.style), self.fname.text().strip(), self.ftitle.text().strip()))
+        row.addWidget(self.fname, 1); row.addWidget(self.ftitle, 1); row.addWidget(sb); rv.addLayout(row)
+        self.pmsg = dim(""); rv.addWidget(self.pmsg); self.pimg = ImageLabel(); self.pimg.setMinimumHeight(480); rv.addWidget(self.pimg, 1)
+        split.addWidget(lsc); split.addWidget(right); split.setStretchFactor(1, 1); split.setMinimumHeight(760)
+        v.addWidget(split)
+        c, cv = card("Saved figures", f"In {p.outdir / 'figures'}. Pick them for the report on the next page."); cv.addWidget(self.gallery(False)); v.addWidget(c)
+        kc.currentIndexChanged.connect(lambda: (setattr(self, "studio_plot", (kc.currentData(), {})), self._arg_form(), self._draw_soon()))
+        self._draw_timer = QTimer(self, singleShot=True, interval=350); self._draw_timer.timeout.connect(self._draw)
+        self._arg_form(); self._draw()
+
+    def _arg_form(self):
+        while self.arg_box.count():
+            it = self.arg_box.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        kind, args = self.studio_plot; k = S.PLOT[kind]; p = self.p; sk = p.params["data"].get("sample_key")
+        self.arg_w = {}
+
+        def add(label, key, w):
+            self.arg_box.addWidget(QLabel(f"<b>{label}</b>")); self.arg_box.addWidget(w); self.arg_w[key] = w
+        for n in k["needs"]:
+            if n == "basis":
+                w = QComboBox(); w.addItems(p.bases()); w.setCurrentText(args.get("basis", "X_umap")); w.currentTextChanged.connect(self._args_changed); add("Embedding", "basis", w)
+            if n == "color":
+                w = QComboBox(); w.setEditable(True); w.addItems(self.obs_cols(False)); w.setCurrentText(args.get("color", sk if kind == "integration" else "leiden") or "")
+                w.currentTextChanged.connect(self._args_changed); add("Color by (column or gene)", "color", w)
+                w2 = QLineEdit(",".join(args.get("groups", []))); w2.editingFinished.connect(self._args_changed); add("Highlight only these groups (comma separated)", "groups", w2)
+            if n in ("genes", "genes_or_top"):
+                w = QLineEdit(", ".join(args.get("genes", []))); w.setPlaceholderText("e.g. CD3D, MS4A1, LYZ"); w.editingFinished.connect(self._args_changed)
+                from PySide6.QtWidgets import QCompleter
+                comp = QCompleter([str(g) for g in p.adata.var_names]); comp.setCaseSensitivity(Qt.CaseInsensitive); w.setCompleter(comp)
+                add("Genes (comma separated)" + (" — empty = top markers" if n == "genes_or_top" else ""), "genes", w)
+            if n == "genes_or_top" or kind == "marker_table":
+                w = QSpinBox(); w.setRange(1, 50); w.setValue(args.get("n_genes", 10 if kind == "marker_table" else 3)); w.valueChanged.connect(self._args_changed)
+                add("Genes per group", "n_genes", w)
+            if n == "groupby":
+                w = QComboBox(); w.addItems(([""] if kind.startswith("qc") else []) + self.obs_cols()); w.setCurrentText(args.get("groupby", sk if kind.startswith("qc") else "leiden") or "")
+                w.currentTextChanged.connect(self._args_changed); add("Group by", "groupby", w)
+            if n == "split":
+                w = QComboBox(); w.addItems([""] + self.obs_cols()); w.setCurrentText(args.get("split", sk if kind == "composition" else "") or "")
+                w.currentTextChanged.connect(self._args_changed); add("Split by", "split", w)
+            if n == "stage":
+                w = QComboBox(); w.addItem("Before filtering", "before"); w.addItem("After filtering", "after"); w.setCurrentIndex(1 if args.get("stage") == "after" else 0)
+                w.currentIndexChanged.connect(self._args_changed); add("Filtering stage", "stage", w)
+        self._args_changed(draw=False)
+
+    def _args_changed(self, *_, draw=True):
+        kind, _ = self.studio_plot; a = {}
+        for k, w in self.arg_w.items():
+            if isinstance(w, QComboBox):
+                v = w.currentData() if k == "stage" else w.currentText()
+            elif isinstance(w, QSpinBox):
+                v = w.value()
+            else:
+                v = w.text()
+            if k in ("genes", "groups"):
+                v = [x for x in v.replace(";", ",").replace(" ", ",").split(",") if x]
+            if v not in ("", [], None):
+                a[k] = v
+        self.studio_plot = (kind, a); self._color_editor()
+        if draw:
+            self._draw_soon()
+
+    def _color_editor(self):
+        box = getattr(self, "color_box", None)
+        if box is None:
+            return
+        while box.count():
+            it = box.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        kind, a = self.studio_plot; col = a.get("color") or a.get("groupby")
+        if not col or col not in self.p.adata.obs or col not in self.obs_cols():
+            return
+        from ..plots import style as STY
+        cats = [c["name"] for c in self.p.categories(col)][:120]
+        cols = STY.group_colors(S.coerce_style(self.style), cats, self.p.adata, col)
+        box.addWidget(QLabel(f"<b>Colors per group in “{col}”</b> (click to change)"), 0, 0, 1, 3)
+        for i, g in enumerate(cats):
+            b = QPushButton(g); c = cols[g]
+            b.setStyleSheet(f"QPushButton{{background:{c};color:{'#000' if QColor(c).lightness() > 128 else '#fff'};min-height:22px;}}")
+            def pick(_=False, g=g, c=c):
+                q = QColorDialog.getColor(QColor(c), self)
+                if q.isValid():
+                    self.style.setdefault("colors", {}).setdefault(col, {})[g] = q.name(); self._color_editor(); self._draw_soon()
+            b.clicked.connect(pick); box.addWidget(b, 1 + i // 3, i % 3)
+        r = QPushButton("Back to palette"); r.clicked.connect(lambda: (self.style.get("colors", {}).pop(col, None), self._color_editor(), self._draw_soon()))
+        box.addWidget(r, 2 + len(cats) // 3, 0)
+
+    def _studio_changed(self):
+        for f in self.style_forms:
+            self.style.update(f.values())
+        self._draw_soon()
+
+    def _draw_soon(self):
+        self._draw_timer.start()
+
+    def _draw(self):
+        kind, a = self.studio_plot; st = S.coerce_style(self.style)
+        self.pmsg.setText(f"Preview at screen resolution. Saved files use {st['dpi']} DPI, {st['width']} × {st['height']} in, {' + '.join(st['fmt']).upper()}.")
+        self.render_image(self.pimg, kind, a, st, dpi=110)
+
+    # ------------------------------------------------------------ gallery (studio + report)
+    def gallery(self, selectable):
+        p = self.p
+        lw = QListWidget(); lw.setViewMode(QListWidget.IconMode); lw.setIconSize(QSize(220, 150)); lw.setResizeMode(QListWidget.Adjust)
+        lw.setSpacing(8); lw.setWordWrap(True); lw.setMinimumHeight(360); lw.setMovement(QListWidget.Snap if selectable else QListWidget.Static)
+        if selectable:
+            lw.setDragDropMode(QAbstractItemView.InternalMove)
+        sel = self.report_sel if self.report_sel is not None else [f["id"] for f in p.figures]
+        for f in p.figures:
+            it = QListWidgetItem(QIcon(f["files"].get("png", "")), f["title"]); it.setData(Qt.UserRole, f["id"]); it.setToolTip(f.get("caption", ""))
+            it.setSizeHint(QSize(240, 200))
+            if selectable:
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(Qt.Checked if f["id"] in sel else Qt.Unchecked)
+            lw.addItem(it)
+        lw.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl.fromLocalFile(next(f for f in p.figures if f["id"] == it.data(Qt.UserRole))["files"]["png"])))
+        lw.setContextMenuPolicy(Qt.CustomContextMenu)
+
+        def menu(pos):
+            it = lw.itemAt(pos)
+            if not it:
+                return
+            fid = it.data(Qt.UserRole); f = next(x for x in p.figures if x["id"] == fid)
+            from PySide6.QtWidgets import QMenu
+            m = QMenu(lw)
+            m.addAction("Edit in Plot studio", lambda: (setattr(self, "style", copy.deepcopy(f["style"])), self.edit_in_studio(f["kind"], f["args"])))
+            def rename():
+                t, ok = QInputDialog.getText(self, "Slide title", "Title", text=f["title"])
+                if ok:
+                    f["title"] = t; p.save(); it.setText(t)
+            m.addAction("Change slide title…", rename)
+            m.addAction("Show file", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(f["files"]["png"]).parent))))
+            m.addAction("Remove from list", lambda: (p.remove_figure(fid), lw.takeItem(lw.row(it))))
+            m.exec(lw.mapToGlobal(pos))
+        lw.customContextMenuRequested.connect(menu)
+        return lw
+
+    # ------------------------------------------------------------ report & export
+    def _page_report(self, v):
+        p = self.p
+        c, cv = card("Figures for the report", "Tick the figures to include and drag them into slide order. Right-click a figure to change its "
+                                                "slide title. Each becomes one slide with a caption of the settings that made it.")
+        row = QHBoxLayout(); b = QPushButton("Make standard figures"); b.clicked.connect(self.standard_figures); row.addWidget(b)
+        self.rep_list = self.gallery(True)
+        for t, on in (("Select all", True), ("Select none", False)):
+            bb = QPushButton(t); bb.clicked.connect(lambda _=False, on=on: [self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked) for i in range(self.rep_list.count())])
+            row.addWidget(bb)
+        row.addStretch(1); cv.addLayout(row); cv.addWidget(self.rep_list); v.addWidget(c)
+        c, cv = card("Report options")
+        from ..report import DEFAULTS
+        fields = [dict(key="title", label="Title", type="text", default=""), dict(key="subtitle", label="Subtitle", type="text", default=""),
+                  dict(key="author", label="Author", type="text", default=self.settings.value("author", "")), dict(key="file_name", label="File name", type="text", default=""),
+                  dict(key="title_slide", label="Title slide", type="bool", default=True), dict(key="summary_slide", label="Data summary", type="bool", default=True),
+                  dict(key="params_slide", label="Settings slide", type="bool", default=True), dict(key="captions", label="Captions under figures", type="bool", default=True),
+                  dict(key="marker_slides", label="Marker table slides (at the end)", type="bool", default=True),
+                  dict(key="marker_groupby", label="Markers of", type="obs", default=p.params["markers"].get("groupby") or "leiden"),
+                  dict(key="marker_top", label="Genes per cluster", type="int", default=p.params["markers"].get("top_n", 10), min=1, max=30),
+                  dict(key="clusters_per_slide", label="Clusters per slide", type="int", default=8, min=2, max=20),
+                  dict(key="label_col", label="Show labels from", type="choice", default="", choices=[["", "(none)"]] + [[k, k] for k in p.labels])]
+        rf = Form(fields, {}, self.obs_cols); cv.addWidget(rf)
+        row = QHBoxLayout(); bb = primary("Build PPTX report"); row.addWidget(bb); self.rep_out = QLabel(""); self.rep_out.setOpenExternalLinks(True); row.addWidget(self.rep_out, 1)
+        cv.addLayout(row)
+
+        def build():
+            ids = [self.rep_list.item(i).data(Qt.UserRole) for i in range(self.rep_list.count()) if self.rep_list.item(i).checkState() == Qt.Checked]
+            order = [self.rep_list.item(i).data(Qt.UserRole) for i in range(self.rep_list.count())]
+            pos = {k: i for i, k in enumerate(order)}; p.figures.sort(key=lambda f: pos.get(f["id"], 10 ** 6)); p.save()
+            self.report_sel = ids; o = rf.values(); self.settings.setValue("author", o.get("author", ""))
+            from .. import report as R
+            self.task("Build PPTX report", lambda: R.build(p, ids, o),
+                      lambda out: (self.go("report"), self.rep_out.setText(f"<a href='{QUrl.fromLocalFile(out).toString()}'>Open {Path(out).name}</a>")))
+        bb.clicked.connect(build); v.addWidget(c)
+        reps = sorted((p.outdir / "report").glob("*.pptx")) if (p.outdir / "report").exists() else []
+        if reps:
+            l = QLabel("Reports: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in reps)); l.setOpenExternalLinks(True); cv.addWidget(l)
+        c, cv = card("Export", "The analysed object with everything added: cell metadata (QC, doublets, phases, clusters, labels), embeddings and raw counts.")
+        row = QHBoxLayout()
+        from ..cli import _export
+        b1 = primary("Write .h5ad"); b1.clicked.connect(lambda: self.task("Export .h5ad", lambda: _export(p, False))); row.addWidget(b1)
+        b2 = QPushButton("Write .h5ad + Seurat .rds"); b2.clicked.connect(lambda: self.task("Export .h5ad + .rds", lambda: _export(p, True))); row.addWidget(b2)
+        b3 = QPushButton("Show output folder"); b3.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(p.outdir)))); row.addWidget(b3)
+        row.addStretch(1); cv.addLayout(row); v.addWidget(c)
+        c, cv = card("Tables", f"Marker lists (CSV and TSV) for cell-type annotation, QC and clustering tables, in {p.outdir / 'tables'}.")
+        tl = QListWidget(); tl.setMinimumHeight(220)
+        for f in sorted((p.outdir / "tables").glob("*")) if (p.outdir / "tables").exists() else []:
+            it = QListWidgetItem(f.name); it.setData(Qt.UserRole, str(f)); tl.addItem(it)
+        tl.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl.fromLocalFile(it.data(Qt.UserRole))))
+        cv.addWidget(tl); v.addWidget(c)
+
+    # ------------------------------------------------------------ subset & recluster
+    def _page_subset(self, v):
+        p = self.p
+        if p.adata is None or "leiden" not in p.adata.obs:
+            v.addWidget(dim("Run clustering first.")); return
+        c, cv = card(f"You are in branch {p.branch}" if p.branch else "Branches",
+                     "A branch is a subset of cells (for example all T cells) analysed again from normalization: new variable genes, PCA, integration "
+                     "and clustering. It lives in branches/<name> of the main project, with its own figures, tables and report.")
+        row = QHBoxLayout()
+        for b in [""] + self.root.branches:
+            bt = primary(b or "main project") if (b or None) == p.branch else QPushButton(b or "main project")
+            bt.clicked.connect(lambda _=False, b=b: self.switch_branch(b)); row.addWidget(bt)
+        row.addStretch(1); cv.addLayout(row)
+        if p.branch:
+            row = QHBoxLayout(); wc = QComboBox(); wc.addItems(self.obs_cols()); wc.setCurrentText(list(p.labels)[-1] if p.labels else "leiden")
+            wn = QLineEdit(); wn.setPlaceholderText("new column in the main project, e.g. cell_type_fine")
+            wb = QPushButton("Write back to main project")
+            def wback():
+                def job():
+                    root = Project.load(self.root.outdir)
+                    return write_back(root, p, wc.currentText(), wn.text().strip() or None)
+                self.task("Write labels back", job, lambda col: self.status.showMessage(f"Written to '{col}' in the main project", 8000))
+            wb.clicked.connect(wback); row.addWidget(QLabel("Labels")); row.addWidget(wc); row.addWidget(wn, 1); row.addWidget(wb); cv.addLayout(row)
+        v.addWidget(c)
+        c, cv = card("New branch")
+        row = QHBoxLayout(); name = QLineEdit(); name.setPlaceholderText("e.g. T_cells"); gb = QComboBox(); gb.addItems(self.obs_cols())
+        gb.setCurrentText(list(p.labels)[-1] if p.labels else "leiden")
+        row.addWidget(QLabel("Name")); row.addWidget(name, 1); row.addWidget(QLabel("Pick groups from")); row.addWidget(gb, 1); cv.addLayout(row)
+        lst = QListWidget(); lst.setMinimumHeight(220); lst.setStyleSheet("QListWidget::item { padding: 4px 2px; }"); cv.addWidget(lst)
+
+        def fill():
+            lst.clear()
+            for c_ in p.categories(gb.currentText()):
+                it = QListWidgetItem(f"{c_['name']}   ({c_['n']:,} cells)"); it.setData(Qt.UserRole, c_["name"]); it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                it.setCheckState(Qt.Unchecked); lst.addItem(it)
+        gb.currentTextChanged.connect(fill); fill()
+        q = QLineEdit(); q.setPlaceholderText("…or a rule, e.g. cell_type == 'T cells' and pct_counts_mt < 10  (used instead of the ticked groups)"); cv.addWidget(q)
+        runit = QCheckBox("Run normalize → markers on it now (with the main project's settings)"); runit.setChecked(True); cv.addWidget(runit)
+        row = QHBoxLayout(); go = primary("Create branch"); row.addWidget(go); row.addStretch(1); cv.addLayout(row)
+
+        def create():
+            nm = name.text().strip()
+            if not nm:
+                QMessageBox.information(self, "Branch", "Give the branch a name."); return
+            groups = [lst.item(i).data(Qt.UserRole) for i in range(lst.count()) if lst.item(i).checkState() == Qt.Checked]
+            rule = q.text().strip() or None
+
+            def job():
+                with LOCK:
+                    b = make_branch(p, nm, gb.currentText(), groups, rule)
+                b.listeners.append(self.bridge.line.emit)
+                if runit.isChecked():
+                    b.run_all([s for s in S.STEP_KEYS if s not in b.done])
+                return b
+
+            def done(b):
+                self.root = p if not p.branch else self.root
+                self.p = b; self.style = copy.deepcopy(b.style); self.report_sel = None
+                self.go("cluster" if runit.isChecked() else "normalize")
+            self.task(f"Create branch {nm}", job, done)
+        go.clicked.connect(create); v.addWidget(c)
+
+
+def default_font_size():
+    sys_pt = QFontDatabase.systemFont(QFontDatabase.GeneralFont).pointSizeF()
+    return round((sys_pt if sys_pt > 0 else 13.0) + 2, 1)
+
+
+def main(argv=None):
+    QApplication.setApplicationName("ursoUMAP"); QApplication.setOrganizationName("ursoSOFT")
+    if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
+        QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QApplication.instance() or QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
+    ic = STATIC / "logo.png"
+    if ic.exists():
+        app.setWindowIcon(QIcon(str(ic)))
+    s = QSettings("ursoSOFT", "ursoUMAP")
+    f = app.font(); f.setPointSizeF(float(s.value("font_size", default_font_size()))); app.setFont(f)
+    apply_appearance(app, s.value("appearance", "dark"))
+    w = Main(); w.show()
+    if argv and Path(argv[0]).exists():
+        p = Path(argv[0])
+        (w.new_project(str(p)) if p.suffix in (".h5ad", ".rds") else None)
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

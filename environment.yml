@@ -1,0 +1,31 @@
+# LITE environment: Mac / Windows / Linux laptops. Everything for the Scanpy path, Harmony, the scIB benchmark,
+# plots, the PPTX report, the web UI and the desktop app. scVI and R/Seurat are in environment-full.yml
+# (or install them later from the app: "This machine" list).
+name: ursoumap
+channels: [conda-forge]
+channel_priority: strict
+dependencies:
+  - python=3.12
+  - numpy
+  - scipy
+  - pandas
+  - anndata>=0.10
+  - scanpy>=1.10
+  - h5py
+  - matplotlib>=3.7
+  - scikit-learn
+  - scikit-image
+  - scikit-misc
+  - python-igraph
+  - leidenalg
+  - harmonypy
+  - python-pptx
+  - flask
+  - openpyxl
+  - pillow
+  - pyside6
+  - pytest
+  - pip
+  - pip:
+      - scib-metrics>=0.5
+      - -e .

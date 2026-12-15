@@ -1,0 +1,40 @@
+# FULL environment: adds scVI (deep-learning integration) and R with Seurat 5 + scDblFinder, SoupX, decontX (celda)
+# and harmony for the Seurat path. Linux workstations / servers recommended; works on Apple Silicon too but is slow to solve.
+name: ursoumap
+channels: [conda-forge, bioconda]
+channel_priority: strict
+dependencies:
+  - python=3.12
+  - numpy
+  - scipy
+  - pandas
+  - anndata>=0.10
+  - scanpy>=1.10
+  - h5py
+  - matplotlib>=3.7
+  - scikit-learn
+  - scikit-image
+  - scikit-misc
+  - python-igraph
+  - leidenalg
+  - harmonypy
+  - python-pptx
+  - flask
+  - openpyxl
+  - pillow
+  - pyside6
+  - scvi-tools>=1.1
+  - pytest
+  - r-base>=4.3
+  - r-seurat>=5
+  - r-matrix
+  - r-jsonlite
+  - r-harmony
+  - r-soupx
+  - bioconductor-scdblfinder
+  - bioconductor-celda
+  - bioconductor-genomeinfodbdata
+  - pip
+  - pip:
+      - scib-metrics>=0.5
+      - -e .

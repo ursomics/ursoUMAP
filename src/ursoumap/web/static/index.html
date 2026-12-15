@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ursoUMAP</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<script>document.documentElement.dataset.theme=localStorage.getItem("uo-theme")||"dark"</script>
+<style>
+:root{--bg:#f6f4f0;--panel:#fff;--ink:#1f2328;--mute:#6b7280;--line:#e2ddd5;--accent:#8a5a2b;--accent-ink:#fff;--ok:#1a7f4b;--warn:#b7791f;--err:#c53030;--chip:#efe9df;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--logbg:#1e1e1e;--logink:#d4d4d4}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.chip{background:var(--chip);border-radius:99px;padding:2px 10px;font-size:12px;color:var(--mute)}
+.chip.ok{color:var(--ok)}.chip.bad{color:var(--err)}
+section{display:none}section.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.card h2{margin:0 0 4px;font-size:16px}.card p.d{margin:0 0 12px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+label.f{display:block;font-weight:600;font-size:13px}
+label.f small{display:block;font-weight:400;color:var(--mute);margin-top:2px}
+input[type=text],input[type=number],select,textarea{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;margin-top:4px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.opt{display:flex;gap:8px;align-items:flex-start;padding:6px 0}
+.opt input{margin-top:3px}.opt b{display:block}.opt span{color:var(--mute);font-size:13px}
+.seg{display:flex;gap:8px;flex-wrap:wrap}
+.seg label{border:1px solid var(--line);border-radius:8px;padding:10px 14px;cursor:pointer;background:var(--bg);min-width:170px}
+.seg label.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.seg input{display:none}.seg b{display:block}.seg span{color:var(--mute);font-size:12px}
+button.btn,.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 14px;border-radius:7px;cursor:pointer;font:inherit;display:inline-block}
+button.btn:hover,.btn:hover{border-color:var(--accent)}
+button.pri,.btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.sm,.btn.sm{padding:3px 8px;font-size:12px}
+button:disabled{opacity:.5;cursor:not-allowed}
+div.refuse{font-size:14px;margin-top:4px}table.ref td.use{width:28px}table.ref tr.on{background:var(--chip)}table.ref{width:100%;border-collapse:collapse}table.ref td,table.ref th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+.badge{padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip)}.badge.ok{color:var(--ok)}.badge.no{color:var(--warn)}
+/* spreadsheet */
+.issues{margin-top:10px;font-size:13px}.issues li.error{color:var(--err)}.issues li.warning{color:var(--warn)}
+.hint{color:var(--mute);font-size:12px;margin-top:6px}
+.xh{display:block;color:var(--mute);font-size:14.5px;font-weight:400;margin-top:4px;line-height:1.4}
+.xhelp{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:transparent;font-size:16.5px;line-height:1.5}
+.xhelp table{border-collapse:collapse}.xhelp td{padding:3px 0;vertical-align:top}.xhelp td:first-child{color:var(--accent);font-weight:600;padding-right:14px;white-space:nowrap}
+pre.log{background:var(--logbg);color:var(--logink);padding:12px;border-radius:8px;height:340px;overflow:auto;font:12px/1.4 var(--mono);white-space:pre-wrap;margin:0}
+.out a{display:inline-block;margin:4px 8px 4px 0;padding:8px 14px;border-radius:7px;background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:600}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);width:min(620px,92vw);padding:16px}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+.fb{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:8px 0}
+.fb div{padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)}.fb div:hover{background:var(--chip)}
+.hide{display:none!important}
+.menu{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:50;min-width:180px}
+.menu div{padding:7px 12px;cursor:pointer}.menu div:hover{background:var(--chip)}
+
+/* ===== layout v2: sidebar stepper ===== */
+:root{--shadow:0 1px 2px rgba(60,40,20,.06),0 4px 14px rgba(60,40,20,.05);--r:12px}
+:root[data-theme=dark]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#d19a66;--accent-ink:#1e1e1e;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}
+@media (prefers-color-scheme:dark){:root[data-theme=system]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#d19a66;--accent-ink:#1e1e1e;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}}
+.theme{display:flex;background:var(--chip);border-radius:8px;padding:2px;gap:2px;margin-bottom:10px}.theme button{flex:1;border:0;background:none;color:var(--mute);font:inherit;font-size:12px;padding:4px 6px;border-radius:6px;cursor:pointer}.theme button.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+body{font-feature-settings:"cv11","ss01"}
+.app{display:grid;grid-template-columns:262px minmax(0,1fr);min-height:100vh}
+aside.side{background:var(--panel);border-right:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;gap:18px;position:sticky;top:0;height:100vh;overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:0 6px}
+.brand .logo{width:38px;height:38px;border-radius:9px;display:block;flex:none;object-fit:contain}
+.brand b{font-size:19px;letter-spacing:-.3px}.brand b span{color:var(--accent)}
+.brand small{display:block;color:var(--mute);font-size:11px;margin-top:-2px}
+#nav{display:flex;flex-direction:column;gap:2px}
+#nav button{display:flex;align-items:center;gap:12px;text-align:left;border:0;background:none;padding:10px 10px;border-radius:10px;cursor:pointer;color:var(--mute);font:inherit}
+#nav button:hover{background:var(--chip)}
+#nav button .n{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none;background:var(--bg);color:var(--mute)}
+#nav button .t{display:block;font-weight:600;color:var(--ink);font-size:13.5px;line-height:1.2}
+#nav button .s{display:block;font-size:11.5px;margin-top:2px}
+#nav button.on{background:var(--chip)}
+#nav button.on .n{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+#nav button.done .n{background:var(--ok);border-color:var(--ok);color:#fff}
+#nav button.bad .n{background:var(--err);border-color:var(--err);color:#fff}
+.sys{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
+.sys h4{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+.sys .it{display:flex;align-items:center;gap:8px;font-size:12px;padding:2px 6px;color:var(--mute)}
+.sys .dot{width:8px;height:8px;border-radius:50%;background:var(--err);flex:none}.sys .it.ok .dot{background:var(--ok)}
+.sys .it.ok{color:var(--ink)}
+.sys .it .nm{flex:1}.sys .inst{padding:1px 7px;font-size:11px}.sys .inst-all{margin:6px 6px 0;font-size:11px}
+.sys .inst-msg,.sys .inst-why{font-size:11px;padding:4px 6px 0;overflow-wrap:anywhere;max-height:4.5em;overflow:hidden}
+input[type=file].under{display:block;margin-top:6px;font-size:12px;max-width:100%}
+#inSum a{color:var(--accent)}
+.sys .copy{font-size:11px;color:var(--mute);margin-top:12px;padding:0 6px}
+.content{min-width:0}
+.topbar{padding:26px 36px 4px}.topbar h2{margin:0;font-size:24px;letter-spacing:-.4px}.topbar p{margin:4px 0 0;color:var(--mute)}
+main{max-width:1080px;padding:18px 36px 70px}
+.card{border-radius:var(--r);box-shadow:var(--shadow);padding:20px 22px}
+.card h2{font-size:15px}
+.seg label{position:relative;border-radius:var(--r);padding:14px 16px 14px 52px;min-width:210px;transition:.12s}
+.seg label:hover{border-color:var(--accent)}
+.seg label::before{content:"";position:absolute;left:16px;top:50%;transform:translateY(-50%);width:24px;height:24px;background:var(--accent);opacity:.9;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+.seg label.on{background:var(--chip)}
+.seg label.on::after{content:"✓";position:absolute;right:12px;top:10px;color:var(--accent);font-weight:800}
+.seg.sm label{min-width:190px}
+/* pipeline ribbon */
+.flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:2px 0 14px}
+.flow .nd{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;box-shadow:var(--shadow);min-width:96px}
+.flow .nd small{display:block;color:var(--mute);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.flow .nd b{font-size:13px}
+.flow .nd.io{background:var(--chip)}.flow .nd.out{border-color:var(--accent)}
+.flow .ar{align-self:center;color:var(--mute);padding:0 6px;font-size:18px}
+.flow .outs{display:flex;flex-direction:column;gap:6px}
+.btn{border-radius:9px}
+.btn.pri{box-shadow:0 1px 0 rgba(0,0,0,.08)}
+.stat{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.stat span{background:var(--chip);border-radius:8px;padding:6px 10px;font-size:12.5px}.stat b{font-size:15px}
+.foot{display:flex;gap:8px;margin-top:6px}
+@media (max-width:860px){.app{grid-template-columns:1fr}aside.side{position:static;height:auto;flex-direction:column}#nav{flex-direction:row;overflow:auto}#nav button .s{display:none}.sys{display:none}.topbar,main{padding-left:18px;padding-right:18px}}
+input[type=checkbox],input[type=radio]{width:26px!important;height:26px!important;min-width:26px;accent-color:var(--accent);cursor:pointer;vertical-align:middle;flex:none}
+label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:center}
+/* ===== ursoUMAP additions ===== */
+.prev{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-top:6px}
+.pv{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;min-height:120px}
+.pv img{width:100%;border-radius:6px;background:#fff;cursor:zoom-in}
+.pv .pt{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600}.pv .pt span{flex:1}
+.pv .msg{color:var(--mute);font-size:12px;padding:20px 6px;text-align:center}
+.pv.wide{grid-column:1/-1}
+.res{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 2px}
+.res .chip{font-size:12.5px;padding:4px 12px}
+.runbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.stale{color:var(--warn)}
+table.t{width:100%;border-collapse:collapse;font-size:12.5px}table.t th,table.t td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+table.t th{background:var(--chip);position:sticky;top:0}table.t tr.best td{background:rgba(209,154,102,.14);font-weight:600}
+table.t td.num{text-align:right;font-variant-numeric:tabular-nums}
+.tw{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 16px}
+.fgrid .full{grid-column:1/-1}
+.fld label.f{margin:0}.fld .h{color:var(--mute);font-size:12px;margin-top:3px}
+.fld .chk{display:flex;align-items:center;gap:10px;font-weight:600;font-size:13px;margin-top:14px}
+.multi{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.multi label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-weight:400;font-size:12.5px;cursor:pointer;background:var(--bg)}
+.multi label.on{border-color:var(--accent);background:var(--chip)}.multi input{width:18px!important;height:18px!important;min-width:18px}
+.studio{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;align-items:start}
+.studio .ctl{position:sticky;top:10px;max-height:calc(100vh - 30px);overflow:auto;padding-right:4px}
+.studio .stage{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:420px;display:flex;flex-direction:column;gap:10px}
+.studio .stage img{max-width:100%;align-self:center;background:#fff;border-radius:6px}
+details.grp{border:1px solid var(--line);border-radius:10px;margin-bottom:10px;background:var(--panel)}
+details.grp summary{cursor:pointer;padding:9px 12px;font-weight:600}details.grp>div{padding:2px 12px 12px}
+.grp .fgrid{grid-template-columns:1fr 1fr}
+.colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:6px}
+.colors label{display:flex;align-items:center;gap:6px;font-size:12px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;overflow:hidden}
+.colors input[type=color]{width:26px;height:22px;border:0;padding:0;background:none;cursor:pointer;flex:none}
+.colors span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.gal .gi{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:6px;display:flex;flex-direction:column;gap:4px;position:relative}
+.gal .gi img{width:100%;height:130px;object-fit:contain;background:#fff;border-radius:6px}
+.gal .gi .tt{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gal .gi .cap{font-size:11px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gal .gi.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.gal .gi .ck{position:absolute;top:10px;left:10px}
+.gal .gi .ord{position:absolute;top:10px;right:10px;background:var(--accent);color:var(--accent-ink);border-radius:99px;font-size:11px;font-weight:700;padding:1px 8px}
+.gal .gi .acts{display:flex;gap:4px;flex-wrap:wrap}
+.gal .gi.drag{opacity:.4}
+.lab{width:100%;border-collapse:collapse;font-size:13px}.lab td,.lab th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:middle}
+.lab td input{margin:0}.lab .sw{width:14px;height:14px;border-radius:50%;display:inline-block;vertical-align:middle;margin-right:6px}
+.lab td.mk{color:var(--mute);font-size:12px;white-space:normal;max-width:520px}
+#logDock{position:fixed;left:262px;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);z-index:20}
+#logDock .bar{display:flex;align-items:center;gap:10px;padding:6px 16px;cursor:pointer;font-size:12.5px}
+#logDock .bar b{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+#logDock pre.log{height:200px;border-radius:0;margin:0}
+#logDock.min pre{display:none}
+#jobState{flex:1;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--accent);border-right-color:transparent;border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.zoom{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;z-index:60;cursor:zoom-out}
+.zoom img{max-width:94vw;max-height:94vh;background:#fff;border-radius:8px}
+.toast{position:fixed;right:20px;bottom:60px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;z-index:70;max-width:480px;box-shadow:var(--shadow)}
+.toast.bad{background:var(--err);color:#fff}
+.branchbox{background:var(--chip);border-radius:10px;padding:8px 10px;font-size:12px}
+.branchbox select{margin-top:4px;padding:4px 6px}
+canvas#lasso{width:100%;height:520px;background:#fff;border-radius:8px;border:1px solid var(--line);cursor:crosshair;touch-action:none}
+main{padding-bottom:280px}
+@media (max-width:860px){#logDock{left:0}.studio{grid-template-columns:1fr}.studio .ctl{position:static;max-height:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="brand"><img class="logo" src="/logo.png" alt="ursoUMAP logo"><div><b>urso<span>UMAP</span></b><small>.h5ad / .rds &rarr; clusters &amp; report</small></div></div>
+  <div class="branchbox hide" id="branchBox">Branch<select id="branchSel"></select></div>
+  <div id="nav"></div>
+  <button class="btn pri" id="runAllBtn" title="Run every step that has not been run yet (or is out of date)">&#9654;&ensp;Run remaining steps</button>
+  <div class="sys"><div class="theme" id="theme"><button data-th="light">☀︎ Light</button><button data-th="system">Auto</button><button data-th="dark">☾ Dark</button></div><h4>This machine</h4><div id="sysList"></div><div class="copy">© 2026 Ursus (@ursomics)</div></div>
+</aside>
+<div class="content">
+<div class="topbar"><h2 id="stepTitle"></h2><p id="stepSub"></p></div>
+<main id="main"></main>
+</div>
+</div>
+<div id="logDock" class="min"><div class="bar" id="logBar"><b>Output</b><span id="jobState">Ready</span><button class="btn sm" id="logClear">Clear</button><span id="logTog">▲</span></div><pre class="log" id="log"></pre></div>
+
+<dialog id="fbDlg"><h3 style="margin:0 0 6px">Choose</h3><div class="row"><input type="text" id="fbPath" style="flex:1"><button class="btn sm" id="fbUp">Up</button></div><div class="fb" id="fbList"></div>
+<div class="row" style="justify-content:flex-end"><button class="btn" id="fbCancel">Cancel</button><button class="btn pri" id="fbOk">Use this folder</button></div></dialog>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let ST=null,PJ=null,CUR='data',JOB=null,STYLE=null,PLOT={kind:'embedding',args:{basis:'X_umap',color:'leiden'}},REPORT_SEL=null;
+function setTheme(t){document.documentElement.dataset.theme=t;localStorage.setItem('uo-theme',t);$$('#theme button').forEach(b=>b.classList.toggle('on',b.dataset.th===t))}
+async function api(u,o){const r=await fetch(u,o);if(!r.ok){let m=r.statusText;try{m=(await r.json()).error||m}catch(e){}throw new Error(m)}return r}
+async function jget(u){return (await api(u)).json()}
+async function jpost(u,b){return (await api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json()}
+function toast(m,bad){const t=document.createElement('div');t.className='toast'+(bad?' bad':'');t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),bad?7000:3000)}
+function logln(s){const l=$('#log');l.textContent+=s+'\n';l.scrollTop=1e9}
+
+/* ------------------------------------------------------------------ pages */
+const PAGES=()=>[...ST.steps,...ST.extra];
+function navRender(){
+  const st=PJ.status||{};
+  $('#nav').innerHTML=PAGES().map(s=>{const x=st[s.key]||{};const cls=[s.key===CUR?'on':'',x.done?(x.stale?'bad':'done'):''].join(' ');
+    const sub=x.done?(x.stale?'⚠ out of date · ':'')+x.summary:(x.skipped?x.summary:subFor(s));
+    return `<button data-s="${s.key}" class="${cls}"><span class="n">${s.n}</span><span><span class="t">${esc(s.title)}</span><span class="s">${esc(sub)}</span></span></button>`}).join('');
+  $$('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.s));
+  const br=PJ.branches||[];$('#branchBox').classList.toggle('hide',!br.length&&!PJ.branch);
+  $('#branchSel').innerHTML=`<option value="">main project</option>`+br.map(b=>`<option ${PJ.branch===b?'selected':''}>${esc(b)}</option>`).join('');
+}
+function subFor(s){if(s.key==='plots')return `${(PJ.figures||[]).length} figures saved`;if(s.key==='report')return (PJ.reports||[]).length?`${PJ.reports.length} report(s)`:'PPTX, tables, objects';if(s.key==='subset')return PJ.branch?`in branch ${PJ.branch}`:`${(PJ.branches||[]).length} branches`;return s.sub}
+function go(k){CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Branch ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();window.scrollTo(0,0)}
+const stepIdx=()=>Object.fromEntries(ST.steps.map((s,i)=>[s.key,i]));
+function render(){const m=$('#main');const s=ST.steps.find(x=>x.key===CUR);
+  if(s)return renderStep(m,s);if(CUR==='plots')return renderStudio(m);if(CUR==='report')return renderReport(m);if(CUR==='subset')return renderSubset(m)}
+
+/* ------------------------------------------------------------------ forms from the schema */
+function obsOpts(sel,cat=true,empty=true){const cols=(PJ.obs||[]).filter(c=>!cat||c.categorical).map(c=>c.name);if(sel&&!cols.includes(sel))cols.unshift(sel);
+  return (empty?'<option value="">(none)</option>':'')+cols.map(c=>`<option ${c===sel?'selected':''}>${esc(c)}</option>`).join('')}
+function fieldHTML(stepKey,f,v){
+  const id=`f_${stepKey}_${f.key}`,h=f.help?`<div class="h">${esc(f.help)}</div>`:'';
+  const w=f.when?` data-when='${JSON.stringify(f.when)}'`:'';
+  if(f.type==='bool')return `<div class="fld"${w}><label class="chk"><input type="checkbox" id="${id}" ${v?'checked':''}>${esc(f.label)}</label>${h}</div>`;
+  let inp;
+  if(f.type==='choice')inp=`<select id="${id}">${f.choices.map(c=>`<option value="${esc(c[0])}" ${String(c[0])===String(v)?'selected':''}>${esc(c[1])}</option>`).join('')}</select>`;
+  else if(f.type==='choice_multi')return `<div class="fld full"${w}><label class="f">${esc(f.label)}</label><div class="multi" id="${id}">${f.choices.map(c=>`<label class="${(v||[]).includes(c[0])?'on':''}"><input type="checkbox" value="${esc(c[0])}" ${(v||[]).includes(c[0])?'checked':''}>${esc(c[1])}</label>`).join('')}</div>${h}</div>`;
+  else if(f.type==='obs')inp=`<select id="${id}">${obsOpts(v,true,true)}</select>`;
+  else if(f.type==='int'||f.type==='float')inp=`<input type="number" id="${id}" value="${v}" ${f.min!=null?`min="${f.min}"`:''} ${f.max!=null?`max="${f.max}"`:''} step="${f.step||(f.type==='int'?1:'any')}">`;
+  else if(f.type==='color')inp=`<input type="color" id="${id}" value="${esc(v)}" style="height:34px;padding:2px">`;
+  else if(f.type==='file'||f.type==='dir')inp=`<span class="row"><input type="text" id="${id}" value="${esc(v)}" style="flex:1"><button class="btn sm" data-pick="${id}" data-kind="${f.type==='dir'?'folder':'file'}">Browse</button></span>`;
+  else inp=`<input type="text" id="${id}" value="${esc(v??'')}">`;
+  const full=(f.type==='file'||f.type==='dir')?' full':'';
+  return `<div class="fld${full}"${w}><label class="f">${esc(f.label)}${inp}</label>${h}</div>`}
+function readField(stepKey,f){const el=$(`#f_${stepKey}_${f.key}`);if(!el)return undefined;
+  if(f.type==='bool')return el.checked;if(f.type==='choice_multi')return [...el.querySelectorAll('input:checked')].map(x=>x.value);
+  if(f.type==='int')return parseInt(el.value||0);if(f.type==='float')return parseFloat(el.value||0);return el.value}
+function readForm(stepKey,fields){const o={};fields.forEach(f=>{const v=readField(stepKey,f);if(v!==undefined)o[f.key]=v});return o}
+function wireForm(root,stepKey,fields,onchange){
+  const upd=()=>{const vals=readForm(stepKey,fields);root.querySelectorAll('[data-when]').forEach(el=>{const w=JSON.parse(el.dataset.when);
+    el.classList.toggle('hide',!Object.entries(w).every(([k,ok])=>{const v=vals[k];return Array.isArray(v)?v.some(x=>ok.includes(x)):ok.includes(v)}))});onchange&&onchange(vals)};
+  root.querySelectorAll('input,select').forEach(el=>el.addEventListener('change',()=>{const lab=el.closest('.multi label');if(lab)lab.classList.toggle('on',el.checked);upd()}));
+  root.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>pick($('#'+b.dataset.pick),b.dataset.kind));upd()}
+
+/* ------------------------------------------------------------------ analysis steps */
+const PREVIEWS={
+  data:[['top_genes',{}]],
+  qc:[['qc_violin',{stage:'before'}],['qc_scatter',{stage:'before'}],['qc_violin',{stage:'after'}]],
+  doublets:[['doublet_hist',{}]],
+  normalize:[['hvg',{}]],
+  reduce:[['elbow',{}],['embedding',{basis:'X_pca',color:'@sample'}],['embedding',{basis:'X_umap',color:'@sample'}],['pca_loadings',{}]],
+  cellcycle:[['cellcycle',{}]],
+  integrate:[['scib',{},'wide'],['integration',{},'wide']],
+  cluster:[['sweep',{}],['clustree',{}],['embedding',{basis:'X_umap',color:'leiden'}],['umap_grid',{},'wide']],
+  markers:[['dotplot',{groupby:'@groupby',n_genes:3},'wide'],['embedding',{basis:'X_umap',color:'@groupby'}]],
+};
+function renderStep(m,s){
+  const v=PJ.params[s.key],st=PJ.status[s.key]||{},d=(PJ.done||{})[s.key];
+  let h=`<div class="card"><h2>About this step</h2><div class="xhelp" style="margin-top:6px">${esc(s.intro||'')}</div></div>`;
+  if(s.key==='data')h+=projectCard();
+  h+=`<div class="card"><h2>Settings</h2><div class="fgrid" id="form">${s.fields.map(f=>fieldHTML(s.key,f,v[f.key])).join('')}</div>
+     <div class="runbar"><button class="btn pri" id="runStep">&#9654;&ensp;Run ${esc(s.title)}</button>
+     ${s.key!=='data'?`<button class="btn" id="runFrom" title="Run this step and every step after it">Run this and all later steps</button>`:''}
+     <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div></div>`;
+  h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2><div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}</div>
+      <div class="prev" id="prev"></div></div>`;
+  if(s.key==='markers')h+=labelsCard();
+  m.innerHTML=h;
+  wireForm(m,s.key,s.fields);
+  $('#runStep').onclick=()=>runStep(s.key,readForm(s.key,s.fields));
+  if($('#runFrom'))$('#runFrom').onclick=()=>runFrom(s.key,readForm(s.key,s.fields));
+  $('#saveParams').onclick=async()=>{await jpost('/api/params',{step:s.key,params:readForm(s.key,s.fields)});toast('Settings saved')};
+  if(s.key==='data')wireProject();
+  if(d&&PJ.has_data){previews(s.key);extraResult(s.key,d)}
+  if(s.key==='markers')wireLabels();
+}
+function resultHTML(k,d){
+  let h=`<div class="res"><span class="chip ok">${esc(d.summary||'')}</span><span class="chip">${(d.n_cells||0).toLocaleString()} cells</span><span class="chip">${(d.n_genes||0).toLocaleString()} genes</span><span class="chip">${d.time??''} s · ${esc(d.at||'')}</span></div>`;
+  if(k==='qc'&&d.per_sample)h+=table(d.per_sample);
+  if(k==='doublets'&&d.per_sample)h+=table(d.per_sample);
+  if(k==='reduce')h+=`<p class="hint">Suggested ${d.suggested_pcs} PCs, using ${d.n_pcs}. To use another number, set “PCs to use” and run again.</p>`;
+  if(k==='integrate'&&d.scib){const rows=d.scib.map(r=>{const o={embedding:LABEL[r.embedding]||r.embedding};['Batch correction','Bio conservation','Total'].forEach(c=>o[c]=r[c]!=null?(+r[c]).toFixed(3):'');Object.keys(r).filter(c=>!['embedding','Batch correction','Bio conservation','Total'].includes(c)).forEach(c=>o[c]=r[c]!=null?(+r[c]).toFixed(3):'');return o});
+    h+=`<p class="hint">Used for clustering: <b>${esc(LABEL[d.used]||d.used)}</b>. Higher is better for every score.</p>`+table(rows,r=>r.embedding===(LABEL[d.used]||d.used))}
+  if(k==='cluster'&&d.sweep){h+=`<p class="hint">Suggested resolution <b>${d.suggested}</b>; using <b>${d.resolution}</b>. Click a row to use that resolution.</p>`+table(d.sweep.map(r=>({resolution:r.resolution,clusters:r.n_clusters,silhouette:r.silhouette,'ARI vs previous':r.ari_prev,'clusters <10 cells':r.tiny_clusters})),r=>r.resolution==d.resolution,'sweepT')}
+  if(k==='markers')h+=`<div id="mkBox"></div>`;
+  return h}
+const LABEL={X_pca:'Unintegrated (PCA)',X_harmony:'Harmony',X_scVI:'scVI',X_harmony_seurat:'Harmony (Seurat)'};
+function table(rows,best,id){if(!rows||!rows.length)return '';const cols=Object.keys(rows[0]);
+  return `<div class="tw"><table class="t" ${id?`id="${id}"`:''}><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${best&&best(r)?'best':''}">${cols.map(c=>`<td class="${typeof r[c]==='number'?'num':''}">${esc(r[c]??'')}</td>`).join('')}</tr>`).join('')}</table></div>`}
+function extraResult(k,d){
+  if(k==='cluster'&&$('#sweepT'))$$('#sweepT tr').slice(1).forEach(tr=>{tr.style.cursor='pointer';tr.onclick=()=>{const r=parseFloat(tr.cells[0].textContent);$('#f_cluster_resolution').value=r;runStep('cluster',readForm('cluster',ST.steps.find(x=>x.key==='cluster').fields))}});
+  if(k==='markers')loadMarkers();
+}
+function resolveArgs(a){const o={};const sk=PJ.params.data.sample_key;for(const[k,v]of Object.entries(a)){if(v==='@sample')o[k]=sk||'leiden';else if(v==='@groupby')o[k]=PJ.params.markers.groupby||'leiden';else o[k]=v}return o}
+function previews(k){const box=$('#prev');if(!box)return;box.innerHTML='';(PREVIEWS[k]||[]).forEach(([kind,a,wide])=>{const args=resolveArgs(a);
+  if(args.color&&!(PJ.obs||[]).some(c=>c.name===args.color))delete args.color;box.appendChild(pvCard(kind,args,wide))})}
+function pvCard(kind,args,wide){const d=document.createElement('div');d.className='pv'+(wide?' wide':'');
+  const lab=(ST.plot_kinds.find(p=>p.key===kind)||{}).label||kind;
+  d.innerHTML=`<div class="pt"><span>${esc(lab)}${args.color?' · '+esc(args.color):''}${args.stage?' · '+args.stage:''}</span><button class="btn sm" data-a="save">Save figure</button><button class="btn sm" data-a="edit">Edit in Plot studio</button></div><div class="msg"><span class="spin"></span> drawing…</div>`;
+  preview(kind,args,null,140).then(url=>{d.querySelector('.msg').outerHTML=`<img src="${url}">`;d.querySelector('img').onclick=()=>zoom(url)}).catch(e=>{d.querySelector('.msg').textContent=e.message});
+  d.querySelector('[data-a=save]').onclick=async()=>{try{await jpost('/api/plot/save',{kind,args});toast('Saved to figures/');await refresh()}catch(e){toast(e.message,1)}};
+  d.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind,args:{...args}};go('plots')};return d}
+async function preview(kind,args,style,dpi){const r=await api('/api/plot/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,args,style,dpi})});return URL.createObjectURL(await r.blob())}
+function zoom(url){const z=document.createElement('div');z.className='zoom';z.innerHTML=`<img src="${url}">`;z.onclick=()=>z.remove();document.body.appendChild(z)}
+
+/* project card on step 1 */
+function projectCard(){return `<div class="card"><h2>Project</h2><p class="d">Output folder: <code>${esc(PJ.outdir)}</code>${PJ.has_data?` · ${PJ.n_cells.toLocaleString()} cells × ${PJ.n_genes.toLocaleString()} genes loaded`:''}</p>
+  <div class="row"><button class="btn" id="openProj" title="Open an earlier ursoUMAP project folder (it has a project.json)">Open project folder…</button><button class="btn" id="newProj">New project</button></div></div>`}
+function wireProject(){
+  $('#openProj').onclick=()=>pick(null,'folder',async p=>{try{PJ=await jpost('/api/project/open',{path:p});toast('Opened '+PJ.name);go('data')}catch(e){toast(e.message,1)}});
+  $('#newProj').onclick=async()=>{PJ=await jpost('/api/project/new',{});go('data')};
+  const pathEl=$('#f_data_path'),out=$('#f_data_outdir'),nm=$('#f_data_name');
+  pathEl.addEventListener('change',()=>{const p=pathEl.value.trim();if(!p)return;const base=p.replace(/\.[^./\\]+$/,'');if(!out.value||out.value==='ursoumap_out')out.value=base+'_ursoumap';if(!nm.value||nm.value==='project')nm.value=base.split(/[\\/]/).pop()});
+}
+
+/* ------------------------------------------------------------------ running */
+async function runStep(k,params){try{const r=await jpost('/api/run',{step:k,params});follow(r.job)}catch(e){toast(e.message,1)}}
+async function runFrom(k,params){try{const r=await jpost('/api/run',{step:'all',from:k,params:undefined});await jpost('/api/params',{step:k,params});follow(r.job)}catch(e){toast(e.message,1)}}
+$('#runAllBtn').onclick=async()=>{try{const r=await jpost('/api/run',{step:'all',only_missing:true});follow(r.job)}catch(e){toast(e.message,1)}};
+async function follow(id,onDone){JOB=id;let n=0;$('#logDock').classList.remove('min');$('#logTog').textContent='▼';$$('button.pri').forEach(b=>b.disabled=true);
+  const tick=async()=>{let j;try{j=await jget(`/api/jobs/${id}?since=${n}`)}catch(e){setTimeout(tick,1500);return}
+    j.log.forEach(logln);n=j.n;$('#jobState').innerHTML=j.status==='running'?`<span class="spin"></span> ${esc(j.title)} · ${Math.round(j.elapsed)} s`:(j.status==='done'?`✓ ${esc(j.title)} (${Math.round(j.elapsed)} s)`:`✗ ${esc(j.title)}: ${esc(j.error)}`);
+    if(j.status==='running'){setTimeout(tick,900);return}
+    $$('button.pri').forEach(b=>b.disabled=false);JOB=null;if(j.status==='failed')toast(j.error,1);await refresh();onDone&&onDone(j)};tick()}
+async function refresh(){PJ=await jget('/api/project');navRender();render()}
+
+/* ------------------------------------------------------------------ markers + labels (step 9) */
+async function loadMarkers(){const gb=PJ.params.markers.groupby||'leiden';const r=await jget('/api/markers?groupby='+encodeURIComponent(gb));const box=$('#mkBox');if(!box||!r.columns.length)return;
+  const rows=[];const n=Math.max(...r.columns.map(c=>r.top[c].length));for(let i=0;i<n;i++){const o={'#':i+1};r.columns.forEach(c=>o[c]=r.top[c][i]||'');rows.push(o)}
+  box.innerHTML=`<p class="hint">Top ${n} markers per ${esc(gb)}. Full tables (CSV and TSV) are in <code>tables/</code>: <a href="/api/file?path=tables/markers_${encodeURIComponent(gb)}.csv">markers_${esc(gb)}.csv</a> · <a href="/api/file?path=tables/markers_${encodeURIComponent(gb)}.tsv">.tsv</a> · <a href="/api/file?path=tables/annotation_template_${encodeURIComponent(gb)}.csv">annotation_template_${esc(gb)}.csv</a></p>`+table(rows);
+  MK=r}
+let MK=null;
+function labelsCard(){const cols=Object.keys(PJ.labels||{});return `<div class="card" id="labCard"><h2>Cluster labels</h2><p class="d">Type a name for each cluster, paste a column from Excel, or import a <code>cluster,cell_type</code> CSV/TSV (for example ursoTYPE's result). Clusters left empty keep their number. The labels become a cell metadata column you can color plots by.</p>
+  <div class="grid"><label class="f">Clusters column<select id="labGb">${obsOpts(PJ.params.markers.groupby||'leiden',true,false)}</select></label>
+  <label class="f">Save labels as column<input type="text" id="labCol" value="${esc(cols[cols.length-1]||'cell_type')}" list="labCols"><datalist id="labCols">${cols.map(c=>`<option>${esc(c)}</option>`).join('')}</datalist></label></div>
+  <div class="row" style="margin-top:10px"><button class="btn" id="labImport">Import CSV/TSV/Excel…</button><input type="file" id="labFile" accept=".csv,.tsv,.txt,.xlsx" class="hide"><button class="btn" id="labPaste" title="Paste one label per line, in cluster order">Paste a column…</button><button class="btn" id="labClear">Clear</button><button class="btn" id="labExport">Export as CSV</button></div>
+  <div class="tw" style="margin-top:10px;max-height:520px"><table class="lab" id="labT"></table></div>
+  <div class="runbar"><button class="btn pri" id="labApply">Apply labels</button>${cols.length?`<span class="hint">Saved label columns: ${cols.map(c=>`<b>${esc(c)}</b> <button class="btn sm" data-del="${esc(c)}">remove</button>`).join(' ')}</span>`:''}</div></div>`}
+async function wireLabels(){
+  const draw=async()=>{const gb=$('#labGb').value,col=$('#labCol').value;if(!gb)return;let cats=[];try{cats=(await jget('/api/obs/'+encodeURIComponent(gb))).categories}catch(e){$('#labT').innerHTML='<tr><td>Run clustering first.</td></tr>';return}
+    const cur=(PJ.labels[col]&&PJ.labels[col].groupby===gb)?PJ.labels[col].map:{};
+    const top=(MK&&MK.groupby===gb)?MK.top:{};const colors=await clusterColors(gb,cats.map(c=>c.name));
+    $('#labT').innerHTML=`<tr><th>Cluster</th><th>Cells</th><th>Label</th><th>Top markers</th></tr>`+cats.map(c=>`<tr><td><span class="sw" style="background:${colors[c.name]||'#999'}"></span><b>${esc(c.name)}</b></td><td class="num">${c.n.toLocaleString()}</td><td><input type="text" data-cl="${esc(c.name)}" value="${esc(cur[c.name]||'')}" placeholder="${esc(c.name)}"></td><td class="mk">${esc((top[c.name]||[]).slice(0,8).join(', '))}</td></tr>`).join('');
+    $$('#labT input').forEach((el,i,all)=>{el.addEventListener('keydown',e=>{if(e.key==='Enter'||(e.key==='ArrowDown')){e.preventDefault();(all[i+1]||el).focus()}if(e.key==='ArrowUp'){e.preventDefault();(all[i-1]||el).focus()}});
+      el.addEventListener('paste',e=>{const t=(e.clipboardData||window.clipboardData).getData('text');if(!t.includes('\n'))return;e.preventDefault();fillDown(i,t.split(/\r?\n/))})})};
+  const fillDown=(start,lines)=>{const all=$$('#labT input');lines=lines.map(l=>l.split('\t').pop().trim());if(lines[lines.length-1]==='')lines.pop();lines.forEach((l,j)=>{if(all[start+j])all[start+j].value=l})};
+  const mapNow=()=>Object.fromEntries($$('#labT input').map(el=>[el.dataset.cl,el.value.trim()]).filter(x=>x[1]));
+  $('#labGb').onchange=draw;$('#labCol').onchange=draw;await draw();
+  $('#labPaste').onclick=()=>{const t=prompt('Paste one label per line (first line = first cluster):');if(t)fillDown(0,t.split(/\r?\n/))};
+  $('#labClear').onclick=()=>$$('#labT input').forEach(el=>el.value='');
+  $('#labImport').onclick=()=>$('#labFile').click();
+  $('#labFile').onchange=async()=>{const fd=new FormData();fd.append('file',$('#labFile').files[0]);try{const r=await (await api('/api/labels/read',{method:'POST',body:fd})).json();
+      if(r.groupby&&[...$('#labGb').options].some(o=>o.value===r.groupby)&&r.groupby!==$('#labGb').value){$('#labGb').value=r.groupby;await draw()}
+      let hit=0;$$('#labT input').forEach(el=>{if(r.map[el.dataset.cl]!=null){el.value=r.map[el.dataset.cl];hit++}});toast(`${hit} of ${Object.keys(r.map).length} labels matched. Check them, then Apply.`)}catch(e){toast(e.message,1)}$('#labFile').value=''};
+  $('#labExport').onclick=()=>{const gb=$('#labGb').value;const rows=[['groupby','cluster','cell_type']].concat($$('#labT input').map(el=>[gb,el.dataset.cl,el.value.trim()]));
+    const b=new Blob([rows.map(r=>r.map(x=>/[",\n]/.test(x)?`"${x.replace(/"/g,'""')}"`:x).join(',')).join('\n')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`labels_${$('#labCol').value||'cell_type'}.csv`;a.click()};
+  $('#labApply').onclick=async()=>{try{const r=await jpost('/api/labels',{column:$('#labCol').value.trim()||'cell_type',groupby:$('#labGb').value,map:mapNow()});PJ=r.project;toast(`Saved as '${r.column}'. Color any plot by it.`);navRender();render()}catch(e){toast(e.message,1)}};
+  $$('[data-del]').forEach(b=>b.onclick=async()=>{if(!confirm(`Remove the label column '${b.dataset.del}'?`))return;PJ=await (await api('/api/labels/'+encodeURIComponent(b.dataset.del),{method:'DELETE'})).json();render()});
+}
+async function clusterColors(col,cats){try{const r=await jget(`/api/embedding?basis=${encodeURIComponent((PJ.bases||[])[0]||'X_umap')}&color=${encodeURIComponent(col)}`);return r.legend||{}}catch(e){return {}}}
+
+/* ------------------------------------------------------------------ plot studio */
+const ARG_FIELDS={basis:'Embedding',color:'Color by (column or gene)',genes:'Genes (comma separated)',groupby:'Group by',split:'Split by',groups:'Highlight only these groups (comma separated)',stage:'Filtering stage',genes_or_top:'Genes (empty = top markers per group)'};
+function renderStudio(m){
+  if(!PJ.has_data){m.innerHTML='<div class="card"><p class="d">Open and run a dataset first.</p></div>';return}
+  STYLE=STYLE||JSON.parse(JSON.stringify(PJ.style));
+  const kinds=ST.plot_kinds.filter(k=>{const s=PJ.status[k.after];return k.after==='data'||(s&&s.done)});
+  if(!kinds.some(k=>k.key===PLOT.kind))PLOT={kind:kinds[0].key,args:{}};
+  const groups=[...new Set(ST.style_fields.map(f=>f.group))];
+  m.innerHTML=`<div class="studio"><div class="ctl">
+   <details class="grp" open><summary>Figure</summary><div><label class="f">Plot type<select id="pk">${kinds.map(k=>`<option value="${k.key}" ${k.key===PLOT.kind?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><div id="pargs" class="fgrid" style="grid-template-columns:1fr;margin-top:8px"></div></div></details>
+   ${groups.map(g=>`<details class="grp" ${g==='Output'||g==='Points'?'open':''}><summary>${g}</summary><div><div class="fgrid">${ST.style_fields.filter(f=>f.group===g&&f.type!=='colormap').map(f=>fieldHTML('st',f,STYLE[f.key])).join('')}</div>${g==='Colors'?'<div id="grpColors"></div>':''}</div></details>`).join('')}
+   <div class="row"><button class="btn sm" id="stDefault" title="Use these settings for every new figure in this project">Save as project style</button><button class="btn sm" id="stReset">Reset style</button></div>
+  </div><div><div class="stage"><div class="row"><input type="text" id="fname" placeholder="file name (optional)" style="flex:1;margin:0"><input type="text" id="ftitle" placeholder="slide title (optional)" style="flex:1;margin:0"><button class="btn pri" id="fsave">Save figure</button></div>
+   <div class="hint" id="pmsg"></div><img id="pimg" alt=""></div>
+   <div class="card" style="margin-top:16px"><h2>Saved figures</h2><p class="d">In <code>${esc(PJ.outdir)}/figures</code>. Pick them for the report on the next page.</p><div class="gal" id="sgal"></div></div></div></div>`;
+  const draw=debounce(drawPlot,350);
+  $('#pk').onchange=()=>{PLOT={kind:$('#pk').value,args:{}};argForm();draw()};
+  argForm();
+  wireForm($('.ctl'),'st',ST.style_fields.filter(f=>f.type!=='colormap'),vals=>{Object.assign(STYLE,vals);draw()});
+  $('#stDefault').onclick=async()=>{await jpost('/api/style',{style:STYLE});PJ.style=JSON.parse(JSON.stringify(STYLE));toast('Saved as the project style')};
+  $('#stReset').onclick=()=>{STYLE=Object.fromEntries(ST.style_fields.map(f=>[f.key,JSON.parse(JSON.stringify(f.default))]));renderStudio(m)};
+  $('#fsave').onclick=async()=>{try{const r=await jpost('/api/plot/save',{kind:PLOT.kind,args:PLOT.args,style:STYLE,name:$('#fname').value.trim(),title:$('#ftitle').value.trim()});PJ.figures=r.figures;toast('Saved: '+Object.values(r.figure.files).map(f=>f.split('/').pop()).join(', '));gallery($('#sgal'),false);navRender()}catch(e){toast(e.message,1)}};
+  gallery($('#sgal'),false);drawPlot()}
+function argForm(){const k=ST.plot_kinds.find(x=>x.key===PLOT.kind);const a=PLOT.args;let h='';const sk=PJ.params.data.sample_key;
+  for(const n of k.needs){
+    if(n==='basis')h+=`<label class="f">${ARG_FIELDS.basis}<select data-arg="basis">${(PJ.bases||[]).map(b=>`<option ${b===(a.basis||'X_umap')?'selected':''}>${b}</option>`).join('')}</select></label>`;
+    if(n==='color')h+=`<label class="f">${ARG_FIELDS.color}<input type="text" data-arg="color" list="obsList" value="${esc(a.color??(PLOT.kind==='integration'?sk||'':'leiden'))}"></label>
+      <label class="f">${ARG_FIELDS.groups}<input type="text" data-arg="groups" value="${esc((a.groups||[]).join(','))}"></label>`;
+    if(n==='genes'||n==='genes_or_top')h+=`<label class="f">${ARG_FIELDS[n]}<input type="text" data-arg="genes" list="geneList" value="${esc((a.genes||[]).join(', '))}" placeholder="e.g. CD3D, MS4A1, LYZ"></label>`;
+    if(n==='genes_or_top')h+=`<label class="f">Top markers per group<input type="number" data-arg="n_genes" value="${a.n_genes||3}" min="1" max="50"></label>`;
+    if(n==='groupby')h+=`<label class="f">${ARG_FIELDS.groupby}<select data-arg="groupby">${obsOpts(a.groupby||(PLOT.kind.startsWith('qc')?sk:'leiden'),true,PLOT.kind.startsWith('qc'))}</select></label>`;
+    if(n==='split')h+=`<label class="f">${ARG_FIELDS.split}<select data-arg="split">${obsOpts(a.split||(PLOT.kind==='composition'?sk:''),true,true)}</select></label>`;
+    if(n==='stage')h+=`<label class="f">${ARG_FIELDS.stage}<select data-arg="stage"><option value="before" ${a.stage!=='after'?'selected':''}>Before filtering</option><option value="after" ${a.stage==='after'?'selected':''}>After filtering</option></select></label>`;
+  }
+  if(PLOT.kind==='marker_table')h+=`<label class="f">Genes per group<input type="number" data-arg="n_genes" value="${a.n_genes||10}"></label>`;
+  h+=`<datalist id="obsList">${(PJ.obs||[]).map(c=>`<option>${esc(c.name)}</option>`).join('')}</datalist><datalist id="geneList"></datalist>`;
+  $('#pargs').innerHTML=h||'<p class="hint">No options for this plot.</p>';
+  const read=()=>{const o={};$$('[data-arg]').forEach(el=>{let v=el.value;const k=el.dataset.arg;if(k==='genes'||k==='groups')v=v.split(/[\s,;]+/).filter(Boolean);else if(k==='n_genes')v=parseInt(v||0);if(!(Array.isArray(v)&&!v.length)&&v!=='')o[k]=v});PLOT.args=o};read();
+  const draw=debounce(()=>{read();drawPlot();groupColors()},400);
+  $$('[data-arg]').forEach(el=>{el.addEventListener('change',draw);if(el.dataset.arg==='genes')el.addEventListener('input',debounce(async()=>{const q=el.value.split(/[\s,;]+/).pop();if(q.length<2)return;const g=await jget('/api/genes?q='+encodeURIComponent(q));$('#geneList').innerHTML=g.map(x=>`<option>${esc(x)}</option>`).join('')},250))});
+  groupColors()}
+async function groupColors(){const box=$('#grpColors');if(!box)return;const col=PLOT.args.color||PLOT.args.groupby;const c=(PJ.obs||[]).find(x=>x.name===col&&x.categorical);
+  if(!c){box.innerHTML='<p class="hint">Color by a group column to pick a color per group.</p>';return}
+  const cats=(await jget('/api/obs/'+encodeURIComponent(col))).categories;const st=JSON.parse(JSON.stringify(STYLE));
+  const cur=await (async()=>{try{const r=await api('/api/embedding?basis='+encodeURIComponent((PJ.bases||[])[0])+'&color='+encodeURIComponent(col));return (await r.json()).legend||{}}catch(e){return {}}})();
+  const own=(STYLE.colors||{})[col]||{};
+  box.innerHTML=`<label class="f" style="margin-top:8px">Colors per group in “${esc(col)}”</label><div class="colors">${cats.slice(0,150).map(g=>`<label><input type="color" data-g="${esc(g.name)}" value="${own[g.name]||cur[g.name]||'#999999'}"><span title="${esc(g.name)}">${esc(g.name)}</span></label>`).join('')}</div><button class="btn sm" id="clrReset" style="margin-top:6px">Back to palette</button>`;
+  $$('#grpColors input[type=color]').forEach(el=>el.addEventListener('change',()=>{STYLE.colors=STYLE.colors||{};STYLE.colors[col]=STYLE.colors[col]||{};STYLE.colors[col][el.dataset.g]=el.value;drawPlot()}));
+  $('#clrReset').onclick=()=>{if(STYLE.colors)delete STYLE.colors[col];groupColors();drawPlot()}}
+let drawSeq=0;async function drawPlot(){if(!$('#pmsg'))return;const me=++drawSeq;$('#pmsg').innerHTML='<span class="spin"></span> drawing…';
+  try{const url=await preview(PLOT.kind,PLOT.args,STYLE,110);if(me!==drawSeq||!$('#pimg'))return;$('#pimg').src=url;$('#pimg').onclick=()=>zoom(url);$('#pmsg').textContent=`Preview at screen resolution. Saved files use ${STYLE.dpi} DPI, ${STYLE.width} × ${STYLE.height} in, ${(STYLE.fmt||[]).join(' + ').toUpperCase()}.`}catch(e){if(me===drawSeq&&$('#pmsg')){$('#pmsg').textContent=e.message;$('#pimg').removeAttribute('src')}}}
+function debounce(f,ms){let t;return (...a)=>{clearTimeout(t);t=setTimeout(()=>f(...a),ms)}}
+
+/* gallery (studio + report) */
+function gallery(box,selectable){const figs=PJ.figures||[];
+  if(!figs.length){box.innerHTML='<p class="hint">No figures saved yet.</p>';return}
+  const sel=REPORT_SEL||[];
+  box.innerHTML=figs.map(f=>{const i=sel.indexOf(f.id);return `<div class="gi ${selectable&&i>=0?'sel':''}" draggable="${selectable}" data-id="${esc(f.id)}">
+    ${selectable?`<input type="checkbox" class="ck" ${i>=0?'checked':''}>${i>=0?`<span class="ord">${i+1}</span>`:''}`:''}
+    <img src="/api/figure/${encodeURIComponent(f.id)}/png?v=${encodeURIComponent(f.at)}" loading="lazy"><div class="tt" title="${esc(f.title)}">${esc(f.title)}</div><div class="cap" title="${esc(f.caption)}">${esc(f.caption)}</div>
+    <div class="acts">${Object.keys(f.files).map(x=>`<a class="btn sm" href="/api/figure/${encodeURIComponent(f.id)}/${x}?dl=1">${x.toUpperCase()}</a>`).join('')}<button class="btn sm" data-a="edit">Edit</button><button class="btn sm" data-a="rename">Title</button><button class="btn sm" data-a="del">✕</button></div></div>`}).join('');
+  box.querySelectorAll('.gi').forEach(el=>{const id=el.dataset.id,f=figs.find(x=>x.id===id);
+    el.querySelector('img').onclick=()=>zoom(el.querySelector('img').src);
+    el.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind:f.kind,args:f.args};STYLE=JSON.parse(JSON.stringify(f.style));$('#fname')&&($('#fname').value=id);go('plots');$('#fname').value=id;$('#ftitle').value=f.title};
+    el.querySelector('[data-a=rename]').onclick=async()=>{const t=prompt('Slide title',f.title);if(t==null)return;PJ.figures=(await jpost('/api/figures/update',{titles:[{id,title:t}]})).figures;gallery(box,selectable)};
+    el.querySelector('[data-a=del]').onclick=async()=>{if(!confirm('Remove this figure from the list? (Tick OK, then choose whether to delete the files too.)'))return;const df=confirm('Also delete the image files from disk?');PJ.figures=(await jpost('/api/figures/update',{delete:[id],delete_files:df})).figures;REPORT_SEL=(REPORT_SEL||[]).filter(x=>x!==id);gallery(box,selectable);navRender()};
+    if(selectable){el.querySelector('.ck').onchange=e=>{REPORT_SEL=REPORT_SEL||[];if(e.target.checked)REPORT_SEL.push(id);else REPORT_SEL=REPORT_SEL.filter(x=>x!==id);gallery(box,true)};
+      el.ondragstart=e=>{e.dataTransfer.setData('text',id);el.classList.add('drag')};el.ondragend=()=>el.classList.remove('drag');
+      el.ondragover=e=>e.preventDefault();el.ondrop=async e=>{e.preventDefault();const from=e.dataTransfer.getData('text');if(from===id)return;
+        const order=figs.map(x=>x.id).filter(x=>x!==from);order.splice(order.indexOf(id),0,from);PJ.figures=(await jpost('/api/figures/update',{order})).figures;
+        if(REPORT_SEL&&REPORT_SEL.includes(from)){REPORT_SEL=PJ.figures.map(x=>x.id).filter(x=>REPORT_SEL.includes(x))}gallery(box,true)}}})}
+
+/* ------------------------------------------------------------------ report & export */
+function renderReport(m){
+  if(REPORT_SEL===null)REPORT_SEL=(PJ.figures||[]).map(f=>f.id);
+  const gb=PJ.params.markers.groupby||'leiden',labs=Object.keys(PJ.labels||{});
+  m.innerHTML=`<div class="card"><h2>Figures for the report</h2><p class="d">Tick the figures to include. Drag to change their order; the number shows the slide order. Each becomes one slide with its title and a caption of the settings that made it.</p>
+   <div class="row" style="margin-bottom:10px"><button class="btn" id="stdFigs" title="QC, normalization, PCA, integration, clustering and marker figures with the project style">Make standard figures</button><button class="btn sm" id="selAll">Select all</button><button class="btn sm" id="selNone">Select none</button></div><div class="gal" id="rgal"></div></div>
+  <div class="card"><h2>Report options</h2><div class="fgrid">
+   <label class="f">Title<input type="text" id="r_title" placeholder="${esc(PJ.name)}: single-cell analysis"></label><label class="f">Subtitle<input type="text" id="r_sub" placeholder="cells · genes · clusters"></label><label class="f">Author<input type="text" id="r_author" value="${esc(localStorage.getItem('um-author')||'')}"></label>
+   <label class="f">File name<input type="text" id="r_file" placeholder="${esc(PJ.name.replace(/[^A-Za-z0-9._-]+/g,'_'))}_report"></label>
+   <div class="fld"><label class="chk"><input type="checkbox" id="r_ts" checked>Title slide</label></div><div class="fld"><label class="chk"><input type="checkbox" id="r_sum" checked>Data summary (cells per step and sample)</label></div>
+   <div class="fld"><label class="chk"><input type="checkbox" id="r_par" checked>Settings slide</label></div><div class="fld"><label class="chk"><input type="checkbox" id="r_cap" checked>Captions under figures</label></div>
+   <div class="fld"><label class="chk"><input type="checkbox" id="r_mk" checked>Marker table slides (at the end)</label></div>
+   <label class="f">Markers of<select id="r_mgb">${obsOpts(gb,true,false)}</select></label><label class="f">Genes per cluster<input type="number" id="r_mtop" value="${PJ.params.markers.top_n||10}" min="1" max="30"></label>
+   <label class="f">Clusters per slide<input type="number" id="r_mcps" value="8" min="2" max="20"></label>
+   <label class="f">Show labels from<select id="r_lab"><option value="">(none)</option>${labs.map(l=>`<option>${esc(l)}</option>`).join('')}</select></label></div>
+   <div class="runbar"><button class="btn pri" id="buildRep">Build PPTX report</button><span id="repOut" class="out"></span></div>
+   ${(PJ.reports||[]).length?`<p class="hint">Earlier reports: ${PJ.reports.map(r=>`<a href="/api/file?path=${encodeURIComponent(r)}">${esc(r.split('/').pop())}</a>`).join(' · ')}</p>`:''}</div>
+  <div class="card"><h2>Export</h2><p class="d">The analysed object with everything added: cell metadata (QC, doublets, phases, clusters, labels), embeddings and raw counts.</p>
+   <div class="row"><button class="btn pri" id="expH5">Write .h5ad</button><button class="btn" id="expRds" title="Needs R with Seurat 5">Write .h5ad + Seurat .rds</button></div>
+   ${(PJ.exports||[]).length?`<p class="hint">${PJ.exports.map(r=>`<a href="/api/file?path=${encodeURIComponent(r)}">${esc(r)}</a>`).join(' · ')}</p>`:''}</div>
+  <div class="card"><h2>Tables</h2><p class="d">Marker lists (CSV and TSV) for cell-type annotation, QC and clustering tables. In <code>${esc(PJ.outdir)}/tables</code>.</p>
+   ${(PJ.tables||[]).length?`<div class="tw"><table class="t">${PJ.tables.map(t=>`<tr><td>${esc(t.replace('tables/',''))}</td><td><a href="/api/file?path=${encodeURIComponent(t)}">download</a></td></tr>`).join('')}</table></div>`:'<p class="hint">No tables yet.</p>'}</div>`;
+  gallery($('#rgal'),true);
+  $('#selAll').onclick=()=>{REPORT_SEL=PJ.figures.map(f=>f.id);gallery($('#rgal'),true)};$('#selNone').onclick=()=>{REPORT_SEL=[];gallery($('#rgal'),true)};
+  $('#stdFigs').onclick=async()=>{const r=await jpost('/api/plot/standard',{});follow(r.job,()=>{REPORT_SEL=PJ.figures.map(f=>f.id);go('report')})};
+  $('#buildRep').onclick=async()=>{localStorage.setItem('um-author',$('#r_author').value);const ids=(PJ.figures||[]).map(f=>f.id).filter(x=>REPORT_SEL.includes(x));
+    const opt={title:$('#r_title').value,subtitle:$('#r_sub').value,author:$('#r_author').value,file_name:$('#r_file').value,title_slide:$('#r_ts').checked,summary_slide:$('#r_sum').checked,params_slide:$('#r_par').checked,captions:$('#r_cap').checked,marker_slides:$('#r_mk').checked,marker_groupby:$('#r_mgb').value,marker_top:+$('#r_mtop').value,clusters_per_slide:+$('#r_mcps').value,label_col:$('#r_lab').value};
+    const r=await jpost('/api/report',{ids,options:opt});follow(r.job,j=>{if(j.status==='done'&&j.result){const rel=j.result.replace(PJ.outdir+'/','');$('#repOut').innerHTML=`<a href="/api/file?path=${encodeURIComponent(rel)}">Download ${esc(rel.split('/').pop())}</a>`}})};
+  $('#expH5').onclick=async()=>{const r=await jpost('/api/export',{rds:false});follow(r.job)};$('#expRds').onclick=async()=>{const r=await jpost('/api/export',{rds:true});follow(r.job)};
+}
+
+/* ------------------------------------------------------------------ subset & recluster */
+function renderSubset(m){
+  if(!PJ.has_data||!(PJ.obs||[]).length){m.innerHTML='<div class="card"><p class="d">Run clustering first.</p></div>';return}
+  const br=PJ.branches||[];
+  m.innerHTML=`<div class="card"><h2>${PJ.branch?`You are in branch <b>${esc(PJ.branch)}</b>`:'Branches'}</h2><p class="d">A branch is a subset of cells (for example all T cells) analysed again from normalization: new variable genes, PCA, integration and clustering. It lives in <code>branches/&lt;name&gt;</code> of the main project, with its own figures, tables and report.</p>
+   <div class="row">${br.map(b=>`<button class="btn ${PJ.branch===b?'pri':''}" data-br="${esc(b)}">${esc(b)}</button>`).join('')}<button class="btn ${PJ.branch?'':'pri'}" data-br="">main project</button></div>
+   ${PJ.branch?`<div class="row" style="margin-top:12px"><label class="f" style="flex:1">Write this branch's labels back to the main project<select id="wbCol">${obsOpts(Object.keys(PJ.labels||{}).pop()||'leiden',true,false)}</select></label><label class="f" style="flex:1">as column<input type="text" id="wbNew" placeholder="e.g. cell_type_fine"></label><button class="btn" id="wbGo" style="align-self:end">Write back</button></div>`:''}</div>
+  <div class="card"><h2>New branch</h2><div class="grid"><label class="f">Name<input type="text" id="sbName" placeholder="e.g. T_cells"></label><label class="f">Pick groups from<select id="sbGb">${obsOpts(Object.keys(PJ.labels||{}).pop()||'leiden',true,false)}</select></label></div>
+   <div class="multi" id="sbGroups" style="margin-top:10px"></div>
+   <details style="margin-top:10px"><summary>…or write a rule</summary><input type="text" id="sbQuery" placeholder="e.g. cell_type == 'T cells' and pct_counts_mt < 10"><div class="hint">Any pandas query on the cell metadata. Used instead of the ticked groups when filled in.</div></details>
+   <details style="margin-top:10px" id="lassoBox"><summary>…or draw around cells (lasso)</summary><div class="hint">Drag around cells on the UMAP. Hold Shift to add another area. <span id="lassoN"></span> <button class="btn sm" id="lassoClear">Clear</button></div><canvas id="lasso" width="1000" height="560"></canvas></details>
+   <div class="runbar"><button class="btn pri" id="sbGo">Create branch</button><label class="opt"><input type="checkbox" id="sbRun" checked><div><b>Run normalize → markers on it now</b><span>With the main project's settings. Change them per step afterwards.</span></div></label></div></div>`;
+  $$('[data-br]').forEach(b=>b.onclick=()=>switchBranch(b.dataset.br));
+  const grp=async()=>{const cats=(await jget('/api/obs/'+encodeURIComponent($('#sbGb').value))).categories;$('#sbGroups').innerHTML=cats.map(c=>`<label><input type="checkbox" value="${esc(c.name)}">${esc(c.name)} <span class="hint">(${c.n.toLocaleString()})</span></label>`).join('');$$('#sbGroups input').forEach(el=>el.onchange=()=>el.parentElement.classList.toggle('on',el.checked))};
+  $('#sbGb').onchange=grp;grp();
+  let LS=null;$('#lassoBox').addEventListener('toggle',async()=>{if($('#lassoBox').open&&!LS)LS=await lasso($('#lasso'),$('#sbGb').value)});
+  $('#lassoClear').onclick=()=>LS&&LS.clear();
+  $('#sbGo').onclick=async()=>{const name=$('#sbName').value.trim();if(!name)return toast('Give the branch a name',1);
+    const body={name,groupby:$('#sbGb').value,groups:$$('#sbGroups input:checked').map(x=>x.value),query:$('#sbQuery').value.trim()};
+    if(LS&&LS.cells().length&&!body.query&&!body.groups.length)body.cells=LS.cells();
+    try{PJ=await jpost('/api/subset',body);toast(`Branch ${name}: ${PJ.n_cells.toLocaleString()} cells`);
+      if($('#sbRun').checked){const r=await jpost('/api/run',{step:'all',only_missing:true});follow(r.job,()=>go('cluster'))}else go('normalize')}catch(e){toast(e.message,1)}};
+  if($('#wbGo'))$('#wbGo').onclick=async()=>{try{const r=await jpost('/api/writeback',{column:$('#wbCol').value,new_column:$('#wbNew').value.trim()});toast(`Written to '${r.column}' in the main project`)}catch(e){toast(e.message,1)}};
+}
+async function switchBranch(name){try{PJ=await jpost('/api/branch',{name});STYLE=null;REPORT_SEL=null;toast(name?`Branch ${name}`:'Main project');go(CUR)}catch(e){toast(e.message,1)}}
+$('#branchSel').onchange=()=>switchBranch($('#branchSel').value);
+async function lasso(cv,color){const d=await jget('/api/embedding?basis=X_umap&color='+encodeURIComponent(color));const ctx=cv.getContext('2d');
+  const W=cv.width,H=cv.height,pad=20;const xs=d.x,ys=d.y;const mnx=Math.min(...xs),mxx=Math.max(...xs),mny=Math.min(...ys),mxy=Math.max(...ys);
+  const X=v=>pad+(v-mnx)/(mxx-mnx)*(W-2*pad),Y=v=>H-pad-(v-mny)/(mxy-mny)*(H-2*pad);let sel=new Set(),polys=[],cur=null;
+  const draw=()=>{ctx.clearRect(0,0,W,H);for(let i=0;i<xs.length;i++){ctx.fillStyle=sel.size&&!sel.has(i)?'#ddd':(d.c?d.c[i]:'#888');ctx.fillRect(X(xs[i])-1,Y(ys[i])-1,2.4,2.4)}
+    ctx.strokeStyle='#d19a66';ctx.lineWidth=2;[...polys,cur].filter(Boolean).forEach(p=>{ctx.beginPath();p.forEach((q,j)=>j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.closePath();ctx.stroke()});$('#lassoN').textContent=sel.size?`${sel.size.toLocaleString()} cells selected${xs.length>=40000?' (of a 40,000-cell sample)':''}.`:''};
+  const inside=(p,x,y)=>{let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){if(((p[i][1]>y)!==(p[j][1]>y))&&(x<(p[j][0]-p[i][0])*(y-p[i][1])/(p[j][1]-p[i][1])+p[i][0]))c=!c}return c};
+  const pos=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]};
+  cv.onpointerdown=e=>{if(!e.shiftKey){polys=[];sel=new Set()}cur=[pos(e)];cv.setPointerCapture(e.pointerId)};
+  cv.onpointermove=e=>{if(cur){cur.push(pos(e));draw()}};
+  cv.onpointerup=()=>{if(!cur)return;polys.push(cur);for(let i=0;i<xs.length;i++)if(inside(cur,X(xs[i]),Y(ys[i])))sel.add(i);cur=null;draw()};
+  draw();return {cells:()=>[...sel].map(i=>d.cells[i]),clear:()=>{polys=[];sel=new Set();draw()}}}
+
+/* ------------------------------------------------------------------ file picking */
+async function pick(input,kind,cb){const start=input&&input.value?input.value:(PJ&&PJ.outdir)||ST.home;
+  if(ST.native_pick){const r=await jget(`/api/native_pick?kind=${kind}&start=${encodeURIComponent(start)}`);if(r.cancelled)return;if(!r.unavailable){if(input){input.value=r.path;input.dispatchEvent(new Event('change'))}cb&&cb(r.path);return}}
+  const dlg=$('#fbDlg');let cur=start;const load=async p=>{try{const r=await jget('/api/browse?path='+encodeURIComponent(p));cur=r.path;$('#fbPath').value=r.path;
+    $('#fbList').innerHTML=r.items.filter(i=>i.dir||kind==='file').map(i=>`<div data-p="${esc(i.path)}" data-d="${i.dir?1:0}">${i.dir?'📁':'📄'} ${esc(i.name)}</div>`).join('');
+    $$('#fbList div').forEach(el=>el.onclick=()=>{if(el.dataset.d==='1')load(el.dataset.p);else done(el.dataset.p)})}catch(e){toast(e.message,1)}};
+  const done=p=>{dlg.close();if(input){input.value=p;input.dispatchEvent(new Event('change'))}cb&&cb(p)};
+  $('#fbOk').textContent=kind==='folder'?'Use this folder':'Cancel';$('#fbOk').onclick=()=>kind==='folder'?done(cur):dlg.close();$('#fbCancel').onclick=()=>dlg.close();
+  $('#fbUp').onclick=()=>load(cur.replace(/[\\/][^\\/]+$/,'')||'/');$('#fbPath').onchange=()=>load($('#fbPath').value);dlg.showModal();load(start)}
+
+/* ------------------------------------------------------------------ machine panel */
+async function tools(refresh){const t=await jget('/api/tools'+(refresh?'?refresh=1':''));const I=ST.installer||{};
+  $('#sysList').innerHTML=Object.entries(t).map(([k,v])=>`<div class="it ${v?'ok':''}" title="${esc(ST.tool_desc[k])}"><span class="dot"></span><span class="nm">${esc(k)}</span>${!v&&I.available?`<button class="btn sm inst" data-i="${esc(k)}">Install</button>`:''}</div>`).join('')+(!I.available?`<div class="inst-why hint">${esc(I.reason||'')}</div>`:'');
+  $$('.inst').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='…';const r=await jpost('/api/tools/install',{names:[b.dataset.i]});follow(r.job,()=>tools(true))})}
+
+/* ------------------------------------------------------------------ start */
+$('#logBar').onclick=e=>{if(e.target.id==='logClear')return;const d=$('#logDock');d.classList.toggle('min');$('#logTog').textContent=d.classList.contains('min')?'▲':'▼'};
+$('#logClear').onclick=()=>$('#log').textContent='';
+$$('#theme button').forEach(b=>b.onclick=()=>setTheme(b.dataset.th));setTheme(localStorage.getItem('uo-theme')||'dark');
+(async()=>{ST=await jget('/api/state');PJ=ST.project;go(PJ.has_data?'cluster':'data');if(!PJ.has_data)go('data');tools()})();
+</script>
+</body>
+</html>

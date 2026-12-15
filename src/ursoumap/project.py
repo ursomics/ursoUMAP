@@ -1,0 +1,418 @@
+"""A project: one dataset, the settings of every step, what has been run, the figures made, annotations and branches.
+
+Everything is saved in <outdir>/project.json, so a project can be reopened in the web UI, the desktop app or re-run with
+`um run <outdir>/project.json`. Each step reads the output of the last step run before it (from memory, or from its
+checkpoint in <outdir>/checkpoints/) so you can re-run any step with new settings.
+"""
+from __future__ import annotations
+import copy, json, re, threading, time, traceback
+from pathlib import Path
+
+import anndata as ad
+import numpy as np
+import pandas as pd
+
+from . import schema as S
+from . import __version__
+
+LOCK = threading.RLock()
+
+
+def slug(s: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", str(s)).strip("_") or "x"
+
+
+class Project:
+    def __init__(self, outdir="ursoumap_out", name="project", parent=None, branch=None):
+        self.params = S.all_defaults()
+        self.params["data"]["outdir"] = str(outdir); self.params["data"]["name"] = name
+        self.adata: ad.AnnData | None = None
+        self.done: dict = {}            # step -> info (summary, time, stale)
+        self.figures: list = []         # dicts: id, kind, title, caption, files{png,pdf}, args, style
+        self.labels: dict = {}          # column -> {groupby, map{cluster: label}}
+        self.branches: list = []        # names of sub-projects in branches/
+        self.parent = parent            # path of the parent project's folder (for branches)
+        self.branch = branch            # this branch's name
+        self.style = copy.deepcopy(S.STYLE_DEFAULTS)
+        self._mem: dict = {}            # step -> AnnData kept in memory when checkpoints are off
+        self.log_lines: list = []
+        self.listeners: list = []
+
+    # ------------------------------------------------------------------ paths
+    @property
+    def outdir(self) -> Path:
+        return Path(self.params["data"]["outdir"]).expanduser().resolve()
+
+    def path(self, *parts) -> Path:
+        p = self.outdir.joinpath(*parts); p.parent.mkdir(parents=True, exist_ok=True); return p
+
+    @property
+    def name(self):
+        return self.params["data"].get("name") or "project"
+
+    # ------------------------------------------------------------------ log
+    def log(self, msg):
+        msg = str(msg)
+        self.log_lines.append(msg)
+        for f in list(self.listeners):
+            try:
+                f(msg)
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------ save / load
+    def to_dict(self):
+        return dict(ursoumap=__version__, params=self.params, done=self.done, figures=self.figures, labels=self.labels,
+                    branches=self.branches, parent=self.parent, branch=self.branch, style=self.style)
+
+    def save(self):
+        self.outdir.mkdir(parents=True, exist_ok=True)
+        tmp = self.outdir / "project.json.tmp"
+        tmp.write_text(json.dumps(self.to_dict(), indent=1, default=_json_default))
+        tmp.replace(self.outdir / "project.json")
+
+    @classmethod
+    def load(cls, path, load_data=True, log=None):
+        path = Path(path).expanduser()
+        if path.is_dir():
+            path = path / "project.json"
+        d = json.loads(path.read_text())
+        p = cls()
+        for s in S.STEP_KEYS:
+            p.params[s].update(d.get("params", {}).get(s, {}))
+        p.params["data"]["outdir"] = str(path.parent.resolve())
+        p.done = d.get("done", {}); p.figures = d.get("figures", []); p.labels = d.get("labels", {})
+        p.branches = d.get("branches", []); p.parent = d.get("parent"); p.branch = d.get("branch")
+        p.style = S.coerce_style(d.get("style", {}))
+        if log:
+            p.listeners.append(log)
+        if load_data:
+            last = p.last_done()
+            if last:
+                ck = p.checkpoint(last)
+                if ck.exists():
+                    p.adata = ad.read_h5ad(ck)
+                    p.log(f"Opened {p.name} at step '{S.STEP[last]['title']}' ({p.adata.n_obs:,} cells)")
+                else:
+                    p.log(f"No checkpoint for step '{last}' (checkpoints were off). Re-run from step 1.")
+        return p
+
+    # ------------------------------------------------------------------ step bookkeeping
+    def checkpoint(self, step) -> Path:
+        return self.outdir / "checkpoints" / f"{S.STEP[step]['n']:02d}_{step}.h5ad"
+
+    def write_checkpoint(self, step):
+        ck = self.checkpoint(step); ck.parent.mkdir(parents=True, exist_ok=True)
+        self.adata.write_h5ad(ck)
+
+    def last_done(self, before=None):
+        keys = S.STEP_KEYS if before is None else S.STEP_KEYS[: S.STEP_KEYS.index(before)]
+        for k in reversed(keys):
+            if k in self.done and not self.done[k].get("skipped"):
+                return k
+        return None
+
+    def input_for(self, step) -> ad.AnnData:
+        """The AnnData a step starts from: the output of the last step run before it."""
+        prev = self.last_done(before=step)
+        if prev is None:
+            raise RuntimeError("Open a data file first (step 1).")
+        if self.last_done() == prev and self.adata is not None:
+            return self.adata.copy()
+        if prev in self._mem:
+            return self._mem[prev].copy()
+        ck = self.checkpoint(prev)
+        if ck.exists():
+            self.log(f"Starting from the checkpoint of '{S.STEP[prev]['title']}'")
+            return ad.read_h5ad(ck)
+        if self.adata is not None:
+            self.log("No checkpoint of the earlier step was saved, so the current data is used.")
+            return self.adata.copy()
+        raise RuntimeError(f"No data for step '{prev}'. Re-run it.")
+
+    def run_step(self, step, params=None):
+        """Run one analysis step with the given (partial) settings. Returns its info dict."""
+        from . import steps as ST
+        with LOCK:
+            if params is not None:
+                self.params[step] = S.coerce(step, {**self.params[step], **params})
+            prm = self.params[step]
+            t0 = time.time()
+            self.log(f"▶ {S.STEP[step]['title']}")
+            if step == "data":
+                adata = None
+            else:
+                adata = self.input_for(step)
+            adata, info = ST.RUN[step](self, adata, prm)
+            self.adata = adata
+            info = dict(info or {}); info["time"] = round(time.time() - t0, 1); info["at"] = time.strftime("%Y-%m-%d %H:%M")
+            info["params"] = copy.deepcopy(prm); info["n_cells"] = int(adata.n_obs); info["n_genes"] = int(adata.n_vars)
+            self.done[step] = info
+            # later steps now describe older data
+            for k in S.STEP_KEYS[S.STEP_KEYS.index(step) + 1:]:
+                if k in self.done:
+                    self.done[k]["stale"] = True
+            self.done[step].pop("stale", None)
+            if self.params["data"].get("checkpoints", True):
+                self.write_checkpoint(step)
+            else:
+                if step == "data":
+                    self._mem["data"] = self.adata.copy()
+            self.save()
+            self.log(f"✓ {S.STEP[step]['title']}: {info.get('summary', '')}  ({info['time']} s)")
+            return info
+
+    def run_all(self, steps=None):
+        for s in steps or S.STEP_KEYS:
+            if s == "integrate" and not self._has_batches():
+                self.log("Integration skipped: only one batch."); self.done[s] = dict(summary="skipped (one batch)", skipped=True); continue
+            self.run_step(s)
+        return self.done
+
+    def _has_batches(self):
+        if self.adata is None:
+            return False
+        k = self.params["integrate"].get("batch_key") or self.params["data"].get("sample_key")
+        return bool(k) and k in self.adata.obs and self.adata.obs[k].nunique() > 1
+
+    # ------------------------------------------------------------------ helpers used by the UIs
+    def obs_columns(self):
+        if self.adata is None:
+            return []
+        out = []
+        for c in self.adata.obs.columns:
+            s = self.adata.obs[c]
+            cat = str(s.dtype) in ("category", "object", "bool") or (s.dtype.kind in "iu" and s.nunique() <= 60)
+            out.append(dict(name=c, categorical=bool(cat), n=int(s.nunique()) if cat else None))
+        return out
+
+    def categories(self, col):
+        s = self.adata.obs[col]
+        if str(s.dtype) == "category":
+            cats = list(s.cat.categories)
+        else:
+            cats = sorted(s.dropna().unique().tolist(), key=_natkey)
+        counts = s.value_counts()
+        return [dict(name=str(c), n=int(counts.get(c, 0))) for c in cats]
+
+    def bases(self):
+        if self.adata is None:
+            return []
+        order = ["X_umap", "X_pca", "X_harmony", "X_scVI", "X_tsne"]
+        ks = [k for k in self.adata.obsm if np.asarray(self.adata.obsm[k]).ndim == 2 and np.asarray(self.adata.obsm[k]).shape[1] >= 2]
+        return sorted(ks, key=lambda k: (order.index(k) if k in order else 99, k))
+
+    def search_genes(self, q, n=30):
+        if self.adata is None or not q:
+            return []
+        q = q.upper()
+        names = self.adata.var_names
+        up = names.str.upper()
+        exact = names[up == q].tolist()
+        starts = names[up.str.startswith(q)].tolist()
+        return list(dict.fromkeys(exact + sorted(starts, key=len)))[:n]
+
+    def status(self):
+        st = {}
+        for s in S.STEPS:
+            d = self.done.get(s["key"])
+            st[s["key"]] = dict(done=bool(d) and not d.get("skipped"), skipped=bool(d and d.get("skipped")), stale=bool(d and d.get("stale")),
+                                summary=(d or {}).get("summary", ""))
+        return st
+
+    # ------------------------------------------------------------------ cluster labels (typed by hand or imported from ursoTYPE)
+    def set_labels(self, column, groupby, mapping: dict, unknown=None):
+        """obs[column] = label of each cell's group. Groups without a label keep their own id (or `unknown` if given)."""
+        column = column or "cell_type"
+        if groupby not in self.adata.obs:
+            raise KeyError(f"No column '{groupby}'")
+        if column == groupby:
+            raise ValueError("Give the labels a new column name (e.g. cell_type), not the cluster column itself.")
+        g = self.adata.obs[groupby].astype(str)
+        m = {str(k): str(v).strip() for k, v in mapping.items() if str(v).strip()}
+        lab = g.map(m)
+        lab = lab.fillna(unknown) if unknown else lab.fillna(g)
+        order = [str(c) for c in (self.adata.obs[groupby].cat.categories if str(self.adata.obs[groupby].dtype) == "category" else sorted(g.unique(), key=_natkey))]
+        cats = list(dict.fromkeys(m.get(c, unknown or c) for c in order))
+        self.adata.obs[column] = pd.Categorical(lab, categories=cats)
+        self.labels[column] = dict(groupby=groupby, map=m)
+        df = pd.DataFrame(dict(groupby=groupby, cluster=list(m.keys()), cell_type=list(m.values())))
+        df.to_csv(self.path("tables", f"labels_{slug(column)}.csv"), index=False)
+        self._save_current()
+        self.save()
+        self.log(f"Labels '{column}': {len(m)} of {g.nunique()} groups labelled")
+        return column
+
+    @staticmethod
+    def read_labels(path):
+        """A cluster -> label table from CSV/TSV/Excel. Column names are flexible: cluster/leiden/group/id and cell_type/label/celltype/annotation.
+        Returns (mapping, groupby or None, label column name)."""
+        path = Path(path)
+        if path.suffix.lower() in (".xlsx", ".xls"):
+            df = pd.read_excel(path, dtype=str)
+        else:
+            df = pd.read_csv(path, sep=None, engine="python", dtype=str)
+        cols = {c.lower().strip(): c for c in df.columns}
+        ck = next((cols[c] for c in ("cluster", "clusters", "leiden", "group", "cluster_id", "id", "seurat_clusters") if c in cols), df.columns[0])
+        lk = next((cols[c] for c in ("cell_type", "celltype", "cell type", "label", "labels", "annotation", "predicted_label", "majority_voting") if c in cols),
+                  df.columns[-1] if len(df.columns) > 1 else None)
+        if lk is None or lk == ck:
+            raise ValueError("The file needs two columns: cluster and cell_type")
+        gb = None
+        if "groupby" in cols:
+            v = df[cols["groupby"]].dropna().unique()
+            gb = str(v[0]) if len(v) else None
+        m = {str(a).strip(): str(b).strip() for a, b in zip(df[ck], df[lk]) if str(a).strip() not in ("", "nan") and str(b).strip() not in ("", "nan")}
+        return m, gb, lk
+
+    def import_labels(self, path, column="cell_type", groupby=None):
+        m, gb, _ = self.read_labels(path)
+        gb = groupby or gb or self.params["markers"].get("groupby") or "leiden"
+        known = set(self.adata.obs[gb].astype(str))
+        miss = [k for k in m if k not in known]
+        if miss:
+            self.log(f"{len(miss)} cluster ids in the file are not in '{gb}': {', '.join(miss[:10])}")
+        return self.set_labels(column, gb, {k: v for k, v in m.items() if k in known})
+
+    def _save_current(self):
+        last = self.last_done()
+        if last and self.params["data"].get("checkpoints", True):
+            self.write_checkpoint(last)
+
+    # ------------------------------------------------------------------ figures
+    def add_figure(self, rec):
+        self.figures = [f for f in self.figures if f["id"] != rec["id"]] + [rec]
+        self.save()
+        return rec
+
+    def remove_figure(self, fid):
+        self.figures = [f for f in self.figures if f["id"] != fid]; self.save()
+
+
+def _natkey(x):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", str(x))]
+
+
+def _json_default(o):
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return float(o)
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    if isinstance(o, Path):
+        return str(o)
+    return str(o)
+
+
+# ------------------------------------------------------------------ background jobs (shared by web UI and desktop app)
+class Job:
+    def __init__(self, title):
+        import uuid
+        self.id = uuid.uuid4().hex[:8]; self.title = title; self.status = "running"; self.log = []; self.error = ""
+        self.result = None; self.t0 = time.time(); self.t1 = None
+
+    def write(self, m):
+        self.log.append(str(m))
+
+    def summary(self, since=0):
+        return dict(id=self.id, title=self.title, status=self.status, error=self.error, log=self.log[since:], n=len(self.log),
+                    elapsed=round((self.t1 or time.time()) - self.t0, 1), result=self.result if self.status == "done" else None)
+
+
+JOBS: dict = {}
+
+
+def start_job(title, fn, project: Project | None = None, on_done=None) -> Job:
+    """Run fn() in a thread; the project's log lines go to the job's log while it runs."""
+    job = Job(title); JOBS[job.id] = job
+
+    def target():
+        if project is not None:
+            project.listeners.append(job.write)
+        try:
+            job.result = fn(); job.status = "done"
+        except BaseException as e:  # noqa
+            job.error = f"{type(e).__name__}: {e}"; job.write("ERROR: " + job.error); job.write(traceback.format_exc()); job.status = "failed"
+        finally:
+            if project is not None and job.write in project.listeners:
+                project.listeners.remove(job.write)
+            job.t1 = time.time()
+            if on_done:
+                on_done(job)
+    threading.Thread(target=target, daemon=True).start()
+    return job
+
+
+# ------------------------------------------------------------------ subset & recluster (branches)
+def make_branch(p: Project, name, groupby=None, groups=None, query=None, cells=None, start="normalize"):
+    """A new project in <outdir>/branches/<name> with the chosen cells. Raw counts and all cell metadata are kept (cluster columns are renamed
+    to parent_<column>); analysis restarts at `start` (normalize by default: new HVGs, PCA, integration, clustering)."""
+    import scipy.sparse as sp_
+    a = p.adata
+    if a is None:
+        raise RuntimeError("No data")
+    if cells is not None:
+        mask = a.obs_names.isin(list(cells))
+    elif query:
+        mask = a.obs.eval(query).values.astype(bool)
+    elif groupby and groups:
+        mask = a.obs[groupby].astype(str).isin([str(g) for g in groups]).values
+    else:
+        raise ValueError("Pick groups (or write a rule, or lasso cells) to subset.")
+    n = int(mask.sum())
+    if n < 20:
+        raise ValueError(f"Only {n} cells selected; pick more.")
+    name = slug(name or "subset")
+    sub = a[mask].copy()
+    obs = sub.obs.copy()
+    for c in list(obs.columns):
+        if c == "leiden" or c.startswith("leiden_r") or c in ("scib_labels",):
+            if c == "leiden":
+                obs["parent_leiden"] = obs[c].astype(str)
+            del obs[c]
+    import anndata as ad_
+    keep_layers = {k: v for k, v in sub.layers.items() if k in ("counts", "counts_raw")}
+    new = ad_.AnnData(X=sub.layers["counts"].copy(), obs=obs, var=sub.var[[c for c in ("mt", "ribo", "hb") if c in sub.var]].copy(), layers=keep_layers)
+    new.uns["urso"] = {k: v for k, v in sub.uns.get("urso", {}).items() if k in ("species", "source", "qc_thresholds")}
+    new.uns["urso"]["parent"] = str(p.outdir); new.uns["urso"]["subset"] = (f"{len(cells)} selected cells" if cells is not None else (query or f"{groupby} in {list(groups or [])}"))
+    for c in new.obs.columns:
+        if str(new.obs[c].dtype) == "category":
+            new.obs[c] = new.obs[c].cat.remove_unused_categories()
+    b = Project(p.outdir / "branches" / name, name=f"{p.name}/{name}", parent=str(p.outdir), branch=name)
+    for s in S.STEP_KEYS:
+        b.params[s] = copy.deepcopy(p.params[s])
+    b.params["data"]["outdir"] = str(p.outdir / "branches" / name); b.params["data"]["name"] = f"{p.name}/{name}"
+    b.params["cluster"]["resolution"] = 0
+    b.style = copy.deepcopy(p.style)
+    b.adata = new
+    desc = new.uns["urso"]["subset"]
+    for s in ("data", "qc", "doublets"):
+        if s in p.done:
+            b.done[s] = dict(summary=f"inherited from parent ({n:,} cells: {desc})", inherited=True, n_cells=n)
+    if "data" not in b.done:
+        b.done["data"] = dict(summary=f"from parent ({n:,} cells)", inherited=True, n_cells=n)
+    b.write_checkpoint([s for s in ("data", "qc", "doublets") if s in b.done][-1])
+    b.save()
+    if name not in p.branches:
+        p.branches.append(name)
+    p.save()
+    p.log(f"Branch '{name}': {n:,} cells. Continue from '{S.STEP[start]['title']}'.")
+    return b
+
+
+def write_back(parent: Project, branch: Project, column, new_column=None, sep=": "):
+    """Copy a label column of a branch back to the parent: parent label for all cells, '<parent label>: <branch label>' for the branch's cells."""
+    if column not in branch.adata.obs:
+        raise KeyError(f"'{column}' is not in the branch")
+    new_column = new_column or f"{column}_sub"
+    base_col = column if column in parent.adata.obs else ("leiden" if "leiden" in parent.adata.obs else None)
+    base = parent.adata.obs[base_col].astype(str) if base_col else pd.Series("", index=parent.adata.obs_names)
+    lab = base.copy()
+    common = branch.adata.obs_names.intersection(parent.adata.obs_names)
+    sub = branch.adata.obs.loc[common, column].astype(str)
+    lab.loc[common] = [f"{b}{sep}{s}" if b else s for b, s in zip(base.loc[common], sub)]
+    parent.adata.obs[new_column] = pd.Categorical(lab)
+    parent._save_current(); parent.save()
+    parent.log(f"Wrote '{column}' of branch '{branch.branch}' back to '{new_column}' ({len(common):,} cells)")
+    return new_column

@@ -1,0 +1,15 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+*.rds
+*.h5ad
+.DS_Store
+ursoumap_out/
+ursoumap_demo/
+*.zip
+*.dmg
+*.AppImage
+*.exe
