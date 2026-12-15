@@ -281,7 +281,7 @@ class Main(QMainWindow):
         br = QHBoxLayout(); logo = QLabel(); pm = QPixmap(str(STATIC / "logo.png"))
         if not pm.isNull():
             logo.setPixmap(pm.scaled(34, 34, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        br.addWidget(logo); t = QLabel(f"<b>urso</b><b style='color:{ACCENT}'>UMAP</b><br><span style='color:gray'>.h5ad / .rds → clusters &amp; report</span>")
+        br.addWidget(logo); t = QLabel(f"<b>urso</b><b style='color:{ACCENT}'>UMAP</b><br><span style='color:gray'>.h5ad / .rds → clusters &amp; report</span>"); t.setWordWrap(True)
         scaled(t, 1.15); br.addWidget(t, 1); sv.addLayout(br)
         self.branch_box = QComboBox(); self.branch_box.setToolTip("Main project or one of its branches (Subset & recluster)")
         self.branch_box.activated.connect(lambda i: self.switch_branch(self.branch_box.itemData(i))); sv.addWidget(self.branch_box); self.branch_box.hide()
@@ -295,7 +295,7 @@ class Main(QMainWindow):
         tl = QLabel("THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:600;letter-spacing:1px"); scaled(tl, 0.8); sv.addWidget(tl)
         self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(2); sv.addLayout(self.tool_box); sv.addStretch(1)
         ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
-        ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); ssc.setFixedWidth(300); hl.addWidget(ssc)
+        ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); self.side_scroll = ssc; ssc.setFixedWidth(max(300, int(self.fontMetrics().averageCharWidth() * 34))); hl.addWidget(ssc)
         self.stack = QStackedWidget(); hl.addWidget(self.stack, 1)
         self.setCentralWidget(root)
         dock = QDockWidget("Output", self); dock.setObjectName("dock"); dock.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable)
@@ -304,21 +304,23 @@ class Main(QMainWindow):
         self.problems = QListWidget()
         self.tabs.addTab(self.out, "Output"); self.tabs.addTab(self.problems, "Problems")
         dock.setWidget(self.tabs); dock.setTitleBarWidget(QWidget()); self.addDockWidget(Qt.BottomDockWidgetArea, dock); self.dock = dock
-        QTimer.singleShot(0, lambda: self.resizeDocks([dock], [150], Qt.Vertical))
+        QTimer.singleShot(0, lambda: self.resizeDocks([dock], [120], Qt.Vertical))
         self.status = QStatusBar(); self.setStatusBar(self.status)
         self._menus()
         threading.Thread(target=self._detect_tools, daemon=True).start()
 
     def _style(self):
         pt = QApplication.font().pointSizeF(); ind = max(22, int(pt * 1.6)); rad = ind // 2 + 1; chk, dot = _indicator_images(); chev = _indicator_images(True)
-        ch = int(pt * 2.3); px = max(10, int(pt * 0.8))
+        ch = int(pt * 2.9); px = max(12, int(pt * 0.9))
+        if hasattr(self, "side_scroll"):
+            self.side_scroll.setFixedWidth(max(300, int(self.fontMetrics().averageCharWidth() * 34)))
         self.setStyleSheet(f"""
             #side, #sidein {{ border-right: 1px solid palette(mid); }}
             #nav {{ border: none; background: transparent; outline: 0; }}
             #nav::item {{ border-radius: 8px; padding: 4px 8px; margin: 1px 0; }}
             #nav::item:selected {{ background: palette(highlight); color: palette(highlighted-text); }}
             #card {{ border: 1px solid palette(mid); border-radius: 10px; }}
-            QPushButton#primary {{ background: {ACCENT}; color: #1e1e1e; border: none; border-radius: 6px; padding: 6px 16px; font-weight: 600; }}
+            QPushButton#primary {{ background: {ACCENT}; color: #1e1e1e; border: none; border-radius: 7px; padding: 0 {px + 6}px; min-height: {ch}px; font-weight: 600; }}
             QPushButton#primary:hover {{ background: #e0ad7c; }} QPushButton#primary:disabled {{ background: #6b5a48; color: #333; }}
             QCheckBox {{ spacing: 8px; }}
             QCheckBox::indicator, QAbstractItemView::indicator {{ width: {ind}px; height: {ind}px; border: 2px solid #8a8a8a; border-radius: 5px; background: palette(base); }}
@@ -355,7 +357,7 @@ class Main(QMainWindow):
             ap.addAction(lbl, lambda m=m: (self.settings.setValue("appearance", m), apply_appearance(QApplication.instance(), m), self._style()))
         v.addSeparator()
         v.addAction("Zoom in", lambda: self.zoom(1), QKeySequence.ZoomIn); v.addAction("Zoom out", lambda: self.zoom(-1), QKeySequence.ZoomOut)
-        v.addAction("Actual size", lambda: self.zoom(0), QKeySequence("Ctrl+0"))
+        v.addAction("Default size", lambda: self.zoom(0), QKeySequence("Ctrl+0"))
         h = mb.addMenu("&Help"); h.addAction("Open web UI in browser", self.open_web); h.addAction("About ursoUMAP", self.about)
 
     def zoom(self, d):
@@ -403,8 +405,12 @@ class Main(QMainWindow):
             l = QLabel(f"<span style='color:{'#3fb950' if v else '#f0716b'}'>●</span>&nbsp; {k}"); l.setToolTip(desc[k]); scaled(l, 0.9)
             self.tool_box.addWidget(l)
 
+    @staticmethod
+    def _wrap(text):
+        l = QLabel(text); l.setWordWrap(True); return l
+
     def page(self, title, sub):
-        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
+        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(36, 24, 36, 30); v.setSpacing(14)
         v.addWidget(h1(title)); v.addWidget(dim(sub)); sc.setWidget(w); sc.body = v
         return sc
@@ -443,6 +449,8 @@ class Main(QMainWindow):
         else:
             getattr(self, f"_page_{key}")(w.body)
         w.body.addStretch(1)
+        for cb in w.findChildren(QComboBox):   # long choices must not force the page wider than the window
+            cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); cb.setMinimumContentsLength(8)
         self.stack.addWidget(w); self.stack.setCurrentWidget(w)
         if old is not None:
             self.stack.removeWidget(old); old.deleteLater()
@@ -569,7 +577,7 @@ class Main(QMainWindow):
         if not d or p.adata is None:
             cv.addWidget(dim("Not run yet."))
         else:
-            cv.addWidget(QLabel(f"<b style='color:#3fb950'>{d.get('summary', '')}</b> &nbsp; · &nbsp; {d.get('n_cells', 0):,} cells · {d.get('n_genes', 0):,} genes · "
+            cv.addWidget(self._wrap(f"<b style='color:#3fb950'>{d.get('summary', '')}</b> &nbsp; · &nbsp; {d.get('n_cells', 0):,} cells · {d.get('n_genes', 0):,} genes · "
                                 f"{d.get('time', '')} s · {d.get('at', '')}"))
             self._result_extra(cv, s["key"], d)
             grid = QGridLayout(); grid.setSpacing(12); n = 0
@@ -579,9 +587,9 @@ class Main(QMainWindow):
                     args.pop("color")
                 box, bv = card(); hdr = QHBoxLayout()
                 lbl = S.PLOT[kind]["label"] + (f" · {args['color']}" if args.get("color") else "") + (f" · {args['stage']}" if args.get("stage") else "")
-                hdr.addWidget(QLabel(f"<b>{lbl}</b>"), 1)
+                tl_ = QLabel(f"<b>{lbl}</b>"); tl_.setWordWrap(True); hdr.addWidget(tl_, 1)
                 sb = QPushButton("Save figure"); sb.setObjectName("small"); sb.clicked.connect(lambda _=False, k=kind, a=args: self.save_fig(k, a)); hdr.addWidget(sb)
-                eb = QPushButton("Edit in Plot studio"); eb.clicked.connect(lambda _=False, k=kind, a=args: self.edit_in_studio(k, a)); hdr.addWidget(eb)
+                eb = QPushButton("Edit…"); eb.setToolTip("Edit in Plot studio"); eb.clicked.connect(lambda _=False, k=kind, a=args: self.edit_in_studio(k, a)); hdr.addWidget(eb)
                 bv.addLayout(hdr); im = ImageLabel(); im.setText("drawing…"); bv.addWidget(im)
                 wide = kind in ("integration", "umap_grid", "dotplot", "scib")
                 if wide:
@@ -777,10 +785,10 @@ class Main(QMainWindow):
         kc.setCurrentIndex(kc.findData(kind)); cv.addWidget(kc)
         self.arg_box = QVBoxLayout(); cv.addLayout(self.arg_box); lv.addWidget(c)
         groups = list(dict.fromkeys(f["group"] for f in S.STYLE_FIELDS))
-        self.style_forms = []
+        self.style_forms = []; scols = 2 if self.fontMetrics().averageCharWidth() < 9 else 1   # one column with large text, so the preview stays big
         for g in groups:
             c, cv = card(g)
-            f = Form([x for x in S.STYLE_FIELDS if x["group"] == g], self.style, ncols=2); f.changed.connect(self._studio_changed); self.style_forms.append(f); cv.addWidget(f)
+            f = Form([x for x in S.STYLE_FIELDS if x["group"] == g], self.style, ncols=scols); f.changed.connect(self._studio_changed); self.style_forms.append(f); cv.addWidget(f)
             if g == "Colors":
                 self.color_box = QGridLayout(); cv.addLayout(self.color_box)
             lv.addWidget(c)
@@ -788,7 +796,7 @@ class Main(QMainWindow):
                                                                                                   self.status.showMessage("Saved as the project style", 5000)))
         r = QPushButton("Reset style"); r.clicked.connect(lambda: (setattr(self, "style", copy.deepcopy(S.STYLE_DEFAULTS)), self.go("plots")))
         row.addWidget(b); row.addWidget(r); lv.addLayout(row); lv.addStretch(1)
-        lsc = QScrollArea(); lsc.setWidgetResizable(True); lsc.setWidget(left); lsc.setMinimumWidth(430); lsc.setFrameShape(QFrame.NoFrame)
+        lsc = QScrollArea(); lsc.setWidgetResizable(True); lsc.setWidget(left); lsc.setMinimumWidth(360); lsc.setFrameShape(QFrame.NoFrame); lsc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         right = QWidget(); rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout(); self.fname = QLineEdit(); self.fname.setPlaceholderText("file name (optional)"); self.ftitle = QLineEdit(); self.ftitle.setPlaceholderText("slide title (optional)")
         sb = primary("Save figure"); sb.clicked.connect(lambda: self.save_fig(self.studio_plot[0], self.studio_plot[1], S.coerce_style(self.style), self.fname.text().strip(), self.ftitle.text().strip()))
@@ -1046,7 +1054,7 @@ class Main(QMainWindow):
 
 def default_font_size():
     sys_pt = QFontDatabase.systemFont(QFontDatabase.GeneralFont).pointSizeF()
-    return round((sys_pt if sys_pt > 0 else 13.0) + 2, 1)
+    return round((sys_pt if sys_pt > 0 else 13.0) + 4, 1)   # large text by default (View → Zoom in / out to change)
 
 
 def main(argv=None):
