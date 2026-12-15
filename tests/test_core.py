@@ -28,6 +28,16 @@ def test_species_and_flags():
     assert mt[0] and ribo[1] and hb[2] and not mt[3]
 
 
+def test_flags_without_mt_prefix():
+    pig = ["COX1", "ND4L", "CYTB", "RPL3", "HBB", "CD3E"]        # mito genes without "MT-" (pig / cow / macaque annotations)
+    mt, ribo, hb = flags(pd.Index(pig), "pig")
+    assert mt[:3].all() and not mt[3:].any() and ribo[3] and hb[4]
+    fish = ["mt-co1", "rpl3", "hbaa1", "hbba2", "cd4-1"]
+    mt, ribo, hb = flags(pd.Index(fish), "zebrafish")
+    assert mt[0] and ribo[1] and hb[2] and hb[3] and not hb[4]
+    assert flags(pd.Index(["mt:CoI", "RpL32"]), "fly")[0][0]
+
+
 def test_cell_cycle_genes_found():
     s, g2m = cell_cycle_genes(pd.Index(["PCNA", "MCM5", "TOP2A", "MKI67", "CD3E"]), "human")
     assert "PCNA" in s and "TOP2A" in g2m

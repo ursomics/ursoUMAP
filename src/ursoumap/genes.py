@@ -26,22 +26,32 @@ def guess_species(names) -> str:
     return "human" if upper >= title else "mouse"
 
 
+# the 13 protein-coding mitochondrial genes under the names used when there is no "MT-" prefix (pig, cow, macaque, chicken
+# and other Ensembl/NCBI annotations)
+MITO_BARE = {"ND1", "ND2", "ND3", "ND4", "ND4L", "ND5", "ND6", "NAD1", "NAD2", "NAD3", "NAD4", "NAD4L", "NAD5", "NAD6",
+             "COX1", "COX2", "COX3", "CO1", "CO2", "CO3", "COI", "COII", "COIII", "ATP6", "ATP8", "CYTB", "COB"}
+
+
 def flags(var_names, species="human", symbols=None):
     """Boolean arrays (mt, ribo, hb) for the genes. `symbols` can be another column (e.g. gene_symbols) to test instead."""
     names = np.asarray([str(x) for x in (symbols if symbols is not None else var_names)])
     up = np.char.upper(names)
     # mixed-species references (human+pig, GRCh38_ etc.) prefix gene names; strip "<species>_" / "<species>-" prefixes
     core = np.array([re.sub(r"^(GRCH38|GRCM39|MM10|HG19|SSCROFA[\d.]*|MMUL_?\d*)[_-]+", "", g) for g in up])
-    mt = np.char.startswith(core, "MT-") | np.char.startswith(core, "MT_")
+    mt = np.char.startswith(core, "MT-") | np.char.startswith(core, "MT_") | np.char.startswith(core, "MT:")   # MT: = Drosophila
+    if not mt.any():   # no prefixed names: find the mitochondrial genes by name
+        mt = np.isin(core, list(MITO_BARE))
     ribo = np.array([bool(re.match(r"^RP[SL]\d", g)) for g in core])
-    hb = np.array([bool(re.match(r"^HB(?!P|EGF|S1L)[A-Z]\d?$", g)) or g in ("HBA1", "HBA2", "HBB", "HBD", "HBG1", "HBG2", "HBM", "HBQ1", "HBZ", "HBE1",
+    # HBB, HBA1, zebrafish HBAA1 / HBBA2, and mouse names with a dash
+    hb = np.array([bool(re.match(r"^HB(?!P|EGF|S1L)[A-Z]{1,2}\d{0,2}$", g)) or g in ("HBA1", "HBA2", "HBB", "HBD", "HBG1", "HBG2", "HBM", "HBQ1", "HBZ", "HBE1",
                                                                        "HBB-BS", "HBB-BT", "HBA-A1", "HBA-A2")
                    for g in core])
     return mt, ribo, hb
 
 
 def cell_cycle_genes(var_names, species="human"):
-    """S and G2M genes present in the data (title-case for mouse, matched case-insensitively)."""
+    """S and G2M genes present in the data, matched by symbol case-insensitively (works for orthologs with the same symbol:
+    mouse, rat, macaques, pig, cow, dog, zebrafish lower-case …)."""
     lut = {}
     for g in var_names:
         lut.setdefault(str(g).upper(), str(g))

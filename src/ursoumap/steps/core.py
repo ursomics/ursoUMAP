@@ -54,10 +54,12 @@ def run_data(p, _adata, prm):
     if sp_ == "auto":
         sp_ = G.guess_species(adata.var_names)
     u = urso(adata); u["species"] = sp_; u["source"] = str(prm["path"])
+    if sp_ == "other" and str(prm.get("species_name") or "").strip():
+        u["species_name"] = str(prm["species_name"]).strip()
     mt, ribo, hb = G.flags(adata.var_names, sp_)
     adata.var["mt"], adata.var["ribo"], adata.var["hb"] = mt, ribo, hb
     nsamp = adata.obs[sk].nunique() if sk else 1
-    p.log(f"Species: {sp_}. {int(mt.sum())} mitochondrial, {int(ribo.sum())} ribosomal, {int(hb.sum())} hemoglobin genes.")
+    p.log(f"Species: {u.get('species_name') or sp_}. {int(mt.sum())} mitochondrial, {int(ribo.sum())} ribosomal, {int(hb.sum())} hemoglobin genes.")
     return adata, dict(summary=f"{adata.n_obs:,} cells · {nsamp} sample{'s' if nsamp != 1 else ''}", samples=int(nsamp), species=sp_)
 
 
