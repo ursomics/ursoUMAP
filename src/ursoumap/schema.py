@@ -36,7 +36,8 @@ STEPS = [
              F(key="species_name", label="Species name", type="text", default="", when={"species": ["other"]},
                help="For example 'Sus scrofa' or 'naked mole-rat'. Saved with the results; genes are found the same way as for the listed species."),
              F(key="name", label="Project name", type="text", default="project"),
-             F(key="outdir", label="Output folder", type="dir", default="ursoumap_out", help="Figures, tables, report and checkpoints go here."),
+             F(key="outdir", label="Output folder", type="dir", default="ursoumap_out", help="Everything ursoUMAP makes is saved here: a checkpoint after each step, tables, figures and the PPTX report. "
+                    "Use one folder per dataset; open it again later (Open earlier output folder…) to continue where you stopped."),
              F(key="checkpoints", label="Save a checkpoint after every step", type="bool", default=True,
                help="One .h5ad per step in checkpoints/. Lets you reopen the project later at any step. Uses disk space."),
          ]),
@@ -299,8 +300,6 @@ def _coerce(t, v, default):
 
 # One-line "what is this for" note under each section heading (desktop and web show the same text).
 SECTION_HELP = {
-    "project": "Everything this analysis makes is saved here: a checkpoint after each step, tables, figures and the PPTX report. "
-               "Use one folder per dataset so results don't mix, and open the folder later to continue where you stopped.",
     "settings": "Options for this step. The defaults suit most datasets, and the note under each option says what it changes. "
                 "Press Run when you are ready; you can change them and run the step again at any time.",
     "result": "What this step found, with numbers and preview plots. Check them before going on; if something looks wrong, "

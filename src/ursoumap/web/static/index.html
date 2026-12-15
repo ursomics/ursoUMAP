@@ -303,10 +303,9 @@ const PREVIEWS={
 function renderStep(m,s){
   const v=PJ.params[s.key],st=PJ.status[s.key]||{},d=(PJ.done||{})[s.key];
   let h=`<div class="card"><h2>About this step</h2><div class="xhelp" style="margin-top:6px">${esc(s.intro||'')}</div></div>`;
-  if(s.key==='data')h+=projectCard();
   h+=`<div class="card"><h2>Settings</h2>${hlp('settings')}<div class="fgrid" id="form">${s.fields.map(f=>fieldHTML(s.key,f,v[f.key])).join('')}</div>
      <div class="runbar"><button class="btn pri" id="runStep">&#9654;&ensp;Run ${esc(s.title)}</button>
-     ${s.key!=='data'?`<button class="btn" id="runFrom" title="Run this step and every step after it">Run this and all later steps</button>`:''}
+     ${s.key!=='data'?`<button class="btn" id="runFrom" title="Run this step and every step after it">Run this and all later steps</button>`:`<button class="btn" id="openProj" title="Continue an earlier analysis: pick its output folder (it has a project.json)">Open earlier output folder…</button>`}
      <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div></div>`;
   h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2>${hlp('result')}<div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}</div>
       <div class="prev" id="prev"></div></div>`;
@@ -351,13 +350,10 @@ function zoom(url){const z=document.createElement('div');z.className='zoom';z.in
 
 /* project card on step 1 */
 function hlp(k){const t=(ST.section_help||{})[k];return t?`<p class="why">${esc(t)}</p>`:''}
-function projectCard(){return `<div class="card"><h2>Project</h2>${hlp('project')}<p class="d">Output folder: <code>${esc(PJ.outdir)}</code>${PJ.has_data?` · ${PJ.n_cells.toLocaleString()} cells × ${PJ.n_genes.toLocaleString()} genes loaded`:''}</p>
-  <div class="row"><button class="btn" id="openProj" title="Open an earlier ursoUMAP project folder (it has a project.json)">Open project folder…</button><button class="btn" id="newProj">New project</button></div></div>`}
 function wireProject(){
   $('#openProj').onclick=()=>pick(null,'folder',async p=>{try{PJ=await jpost('/api/project/open',{path:p});toast('Opened '+PJ.name);go('data')}catch(e){toast(e.message,1)}});
-  $('#newProj').onclick=async()=>{PJ=await jpost('/api/project/new',{});go('data')};
   const pathEl=$('#f_data_path'),out=$('#f_data_outdir'),nm=$('#f_data_name');
-  pathEl.addEventListener('change',()=>{const p=pathEl.value.trim();if(!p)return;const base=p.replace(/\.[^./\\]+$/,'');if(!out.value||out.value==='ursoumap_out')out.value=base+'_ursoumap';if(!nm.value||nm.value==='project')nm.value=base.split(/[\\/]/).pop()});
+  pathEl.addEventListener('change',()=>{const p=pathEl.value.trim();if(!p)return;const base=p.replace(/\.[^./\\]+$/,'');if(!out.value||/(^|[\/])ursoumap_out$/.test(out.value))out.value=base+'_ursoumap';if(!nm.value||nm.value==='project')nm.value=base.split(/[\\/]/).pop()});
 }
 
 /* ------------------------------------------------------------------ running */

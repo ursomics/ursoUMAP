@@ -436,7 +436,8 @@ class Main(QMainWindow):
         mb = self.menuBar()
         f = mb.addMenu("&File")
         f.addAction("Open data file (.h5ad / .rds)…", self.open_data, QKeySequence.Open)
-        f.addAction("Open project folder…", self.open_project)
+        f.addAction("Open earlier output folder…", self.open_project)
+        f.addAction("Start over (empty analysis)", self.blank_project)
         f.addSeparator(); f.addAction("Show output folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.p.outdir))))
         f.addSeparator(); f.addAction("Quit", self.close, QKeySequence.Quit)
         r = mb.addMenu("&Run")
@@ -702,18 +703,18 @@ class Main(QMainWindow):
         if self.busy:
             QMessageBox.information(self, "Busy", "Something is still running. Wait for it to finish."); return
         if self.p.adata is not None and QMessageBox.question(
-                self, "New project", "Close the current project and start a new one? Its saved results stay in its output folder.") != QMessageBox.Yes:
+                self, "Start over", "Close the current analysis and start an empty one? Its saved results stay in its output folder.") != QMessageBox.Yes:
             return
         self.p = Project(Path.home() / "ursoumap_out"); self.root = self.p
         self.p.listeners.append(self.bridge.line.emit); self.style = copy.deepcopy(self.p.style); self.report_sel = None; self.forms.clear()
         self.go("data")
 
     def open_project(self):
-        d = QFileDialog.getExistingDirectory(self, "Open an ursoUMAP project folder (with project.json)", str(Path.home()))
+        d = QFileDialog.getExistingDirectory(self, "Open an earlier ursoUMAP output folder (with project.json)", str(Path.home()))
         if not d:
             return
         if not (Path(d) / "project.json").exists():
-            QMessageBox.warning(self, "Open project", f"No project.json in {d}"); return
+            QMessageBox.warning(self, "Open output folder", f"{d} has no ursoUMAP results (project.json)."); return
 
         def load():
             return Project.load(d)
@@ -744,14 +745,6 @@ class Main(QMainWindow):
     def _page_step(self, v, s):
         p = self.p
         c, cv = card("About this step"); hl = QLabel(s.get("intro", "")); hl.setWordWrap(True); hl.setObjectName("help"); cv.addWidget(hl); v.addWidget(c)
-        if s["key"] == "data":
-            import html
-            mono = QFontDatabase.systemFont(QFontDatabase.FixedFont).family()
-            c, cv = card("Project", S.SECTION_HELP["project"]); cv.addWidget(dim(f"Output folder: <code style=\"font-family:'{mono}'\">{html.escape(str(p.outdir))}</code>"
-                                    + (f" · {p.adata.n_obs:,} cells × {p.adata.n_vars:,} genes loaded" if p.adata is not None else "")))
-            row = QHBoxLayout(); b1 = QPushButton("Open project folder…"); b1.setToolTip("Open an earlier ursoUMAP project folder (it has a project.json)")
-            b1.clicked.connect(self.open_project); b2 = QPushButton("New project"); b2.clicked.connect(self.blank_project)
-            row.addWidget(b1); row.addWidget(b2); row.addStretch(1); cv.addLayout(row); v.addWidget(c)
         c, cv = card("Settings", S.SECTION_HELP["settings"])
         form = Form(s["fields"], p.params[s["key"]], self.obs_cols, pick_parent=self); self.forms[s["key"]] = form; cv.addWidget(form)
         if s["key"] == "data":
@@ -764,6 +757,9 @@ class Main(QMainWindow):
         b = primary(f"▶  Run {s['title']}".replace("&", "&&")); b.clicked.connect(lambda: self.run_step(s["key"])); row.addWidget(b)
         if s["key"] != "data":
             b2 = QPushButton("Run this and all later steps"); b2.clicked.connect(lambda: self.run_from(s["key"])); row.addWidget(b2)
+        else:
+            b2 = QPushButton("Open earlier output folder…"); b2.setToolTip("Continue an earlier analysis: pick its output folder (it has a project.json)")
+            b2.clicked.connect(self.open_project); row.addWidget(b2)
         row.addStretch(1); cv.addLayout(row); v.addWidget(c)
         d = p.done.get(s["key"])
         c, cv = card("Result" + ("  (out of date: an earlier step was re-run)" if d and d.get("stale") else ""), S.SECTION_HELP["result"])
