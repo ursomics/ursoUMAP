@@ -673,9 +673,9 @@ async function pick(input,kind,cb){const start=input&&input.value?input.value:(P
 
 /* ------------------------------------------------------------------ machine panel */
 async function tools(refresh){const t=await jget('/api/tools'+(refresh?'?refresh=1':''));const I=ST.installer||{};
-  $('#sysList').innerHTML=Object.entries(t).map(([k,v])=>`<div class="it ${v?'ok':''}" title="${esc(ST.tool_desc[k])}"><span class="dot"></span><span class="nm">${esc(k)}</span>${!v&&I.available?`<button class="btn sm inst" data-i="${esc(k)}">Install</button>`:''}</div>`).join('')+(!I.available?`<div class="inst-why hint">${esc(I.reason||'')}</div>`:'')
-    +(I.available&&Object.values(t).some(v=>!v)?`<button class="btn sm" id="instAll" style="margin-top:8px;width:100%">Install all missing (${Object.values(t).filter(v=>!v).length})</button>`:'');
-  if($('#instAll'))$('#instAll').onclick=async()=>{const m=Object.entries(t).filter(([k,v])=>!v).map(([k])=>k);
+  $('#sysList').innerHTML=Object.entries(t).map(([k,v])=>`<div class="it ${v?'ok':''}" title="${esc(ST.tool_desc[k]+(!v&&(I.unavailable||{})[k]?'\n\n'+I.unavailable[k]:''))}"><span class="dot"></span><span class="nm">${esc(k)}</span>${!v&&(I.unavailable||{})[k]?`<span class="hint" title="${esc(I.unavailable[k])}">n/a</span>`:!v&&I.available?`<button class="btn sm inst" data-i="${esc(k)}">Install</button>`:''}</div>`).join('')+(!I.available?`<div class="inst-why hint">${esc(I.reason||'')}</div>`:'')
+    +(I.available&&Object.entries(t).some(([k,v])=>!v&&!(I.unavailable||{})[k])?`<button class="btn sm" id="instAll" style="margin-top:8px;width:100%">Install all missing (${Object.entries(t).filter(([k,v])=>!v&&!(I.unavailable||{})[k]).length})</button>`:'');
+  if($('#instAll'))$('#instAll').onclick=async()=>{const m=Object.entries(t).filter(([k,v])=>!v&&!(I.unavailable||{})[k]).map(([k])=>k);
     if(!confirm(`Install ${m.join(', ')}?\n\nThey are installed one after another; this can take 10–30 minutes. A failure is reported and the rest still install.`))return;
     $('#instAll').disabled=true;$('#instAll').textContent='Installing…';const r=await jpost('/api/tools/install',{names:m,each:true});follow(r.job,()=>tools(true))};
   $$('.inst').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='…';const r=await jpost('/api/tools/install',{names:[b.dataset.i]});follow(r.job,()=>tools(true))})}

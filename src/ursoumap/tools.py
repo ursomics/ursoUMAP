@@ -1,6 +1,6 @@
 """Which optional packages are installed (Python and R), and one-click installs through conda/mamba (same approach as ursoDATA)."""
 from __future__ import annotations
-import importlib.util, os, shlex, shutil, subprocess, sys, threading, time
+import importlib.util, os, platform, shlex, shutil, subprocess, sys, threading, time
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
@@ -9,16 +9,17 @@ Logger = Callable[[str], None]
 # name shown in the UI -> (kind, how to detect, description, conda packages)
 TOOLS = {
     "scanpy": ("py", "scanpy", "Scanpy: the core analysis engine. Needed for every step.", ["scanpy"]),
-    "harmonypy": ("py", "harmonypy", "Harmony (Python): removes sample differences. Used by Integration, method Harmony.", ["harmonypy"]),
-    "scvi-tools": ("py", "scvi", "scVI: deep-learning integration. Used by Integration, method scVI.", ["scvi-tools"]),
-    "scib-metrics": ("py", "scib_metrics", "scIB metrics: scores the integration methods. Used by Integration, Run scIB benchmark.", ["scib-metrics"]),
+    "harmonypy": ("py", "harmonypy", "Harmony (Python): removes sample differences. Used by Integration, method Harmony. Fast (about a minute).", ["harmonypy"]),
+    "scvi-tools": ("py", "scvi", "scVI: deep-learning integration. Used by Integration, method scVI. Slow (10–30+ min; faster on a GPU or Apple Silicon).", ["scvi-tools"]),
+    "scib-metrics": ("py", "scib_metrics", "scIB metrics: scores the integration methods. Used by Integration, Run scIB benchmark. Slow on large data.", ["scib-metrics"]),
     "python-pptx": ("py", "pptx", "python-pptx: writes the PowerPoint report. Used by Report & export.", ["python-pptx"]),
-    "cellbender": ("bin", "cellbender", "CellBender: removes background RNA. Used by Ambient RNA & doublets, option CellBender.", ["cellbender"]),
+    "cellbender": ("bin", "cellbender", "CellBender: removes background RNA. Used by Ambient RNA & doublets, option CellBender. Very slow without a GPU (30 min to hours).", ["cellbender"]),
     "Rscript": ("bin", "Rscript", "R: needed for every Seurat / R option.", ["r-base>=4.3"]),
     "Seurat": ("r", "Seurat", "Seurat (R): the R engine choice in QC, PCA & UMAP, Clustering and Markers.", ["r-seurat>=5", "r-matrix", "r-jsonlite"]),
-    "scDblFinder": ("r", "scDblFinder", "scDblFinder (R): finds doublets. Used by Ambient RNA & doublets, option scDblFinder.", ["bioconductor-scdblfinder"]),
-    "SoupX": ("r", "SoupX", "SoupX (R): removes background RNA. Used by Ambient RNA & doublets, option SoupX.", ["r-soupx"]),
-    "decontX": ("r", "celda", "decontX (R): removes background RNA. Used by Ambient RNA & doublets, option decontX.", ["bioconductor-celda", "bioconductor-genomeinfodbdata"]),
+    "scDblFinder": ("r", "scDblFinder", "scDblFinder (R): finds doublets. Used by Ambient RNA & doublets, option scDblFinder. A few minutes.", ["bioconductor-scdblfinder"]),
+    "SoupX": ("r", "SoupX", "SoupX (R): removes background RNA. Used by Ambient RNA & doublets, option SoupX. Fast (about a minute); needs the raw matrix.", ["r-soupx"]),
+    "decontX": ("r", "celda", "decontX (R): removes background RNA. Used by Ambient RNA & doublets, option decontX. Fast (about a minute); needs no raw matrix.",
+                ["bioconductor-celda", "bioconductor-genomeinfodbdata"]),
     "harmony (R)": ("r", "harmony", "Harmony (R): integration inside Seurat. Used by Integration, method Harmony in Seurat.", ["r-harmony"]),
 }
 
@@ -114,12 +115,19 @@ def conda_exe() -> Optional[str]:
     return None
 
 
+# Tools with no ready-made conda package on this platform: no Install button, and this reason instead.
+UNAVAILABLE = {
+    "decontX": "Can't be installed on Apple Silicon Macs yet: Bioconda has no ready-made package for it, and building it from source "
+               "fails with the current R libraries (RcppEigen). Use SoupX or CellBender instead.",
+} if (sys.platform == "darwin" and platform.machine() == "arm64") else {}
+
+
 def install_info() -> dict:
     exe = conda_exe()
     reason = "" if exe else "conda/mamba was not found. Install Miniforge, then create the ursoumap environment (see README)."
     if not reason and not (Path(sys.prefix) / "conda-meta").is_dir():
         reason = "ursoUMAP is not running inside a conda environment, so Install cannot add packages to it. Use pip or conda yourself."
-    return dict(available=not reason, reason=reason, conda=exe, prefix=sys.prefix, packages={k: v[3] for k, v in TOOLS.items()})
+    return dict(available=not reason, reason=reason, conda=exe, prefix=sys.prefix, packages={k: v[3] for k, v in TOOLS.items()}, unavailable=UNAVAILABLE)
 
 
 _INSTALL_LOCK = threading.Lock()

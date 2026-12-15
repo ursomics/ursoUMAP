@@ -628,12 +628,15 @@ class Main(QMainWindow):
             row = QWidget(); row.setFixedHeight(rh); h = QHBoxLayout(row); h.setContentsMargins(4, 0, 0, 0); h.setSpacing(8)
             l = QLabel(f"<span style='color:{'#3fb950' if v else '#f0716b'}'>●</span>&nbsp; "
                        + (f"<b>{k}</b>" if v else f"<span style='color:gray'>{k}</span>"))
-            l.setToolTip(desc[k]); scaled(l, 0.9); h.addWidget(l, 1)
-            if not v and info["available"]:
+            na = info.get("unavailable", {}).get(k)
+            l.setToolTip(desc[k] + (f"\n\n{na}" if na and not v else "")); scaled(l, 0.9); h.addWidget(l, 1)
+            if not v and na:
+                n_ = QLabel("n/a"); n_.setToolTip(na); n_.setStyleSheet("color:gray"); scaled(n_, 0.8); h.addWidget(n_)
+            elif not v and info["available"]:
                 b = QPushButton("Install"); b.setObjectName("inst"); b.setToolTip(f"Install {k} into this conda environment ({', '.join(info['packages'].get(k, []))})")
                 scaled(b, 0.85); b.setFixedHeight(rh - 4); b.clicked.connect(lambda _=False, k=k: self.install_tool(k)); h.addWidget(b)
             self.tool_box.addWidget(row)
-        missing = [k for k, v in d.items() if not v]
+        missing = [k for k, v in d.items() if not v and k not in info.get("unavailable", {})]
         if missing and info["available"]:
             b = QPushButton(f"Install all missing ({len(missing)})"); b.setObjectName("inst"); scaled(b, 0.9); b.setFixedHeight(int(rh * 1.15))
             b.setToolTip("Installs " + ", ".join(missing) + " one after another")
