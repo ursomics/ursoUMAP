@@ -56,6 +56,7 @@ Missing tools can also be installed from the app (**This machine** list in the s
 
 ```bash
 um desktop    # desktop app (Qt)
+um make-launcher   # macOS: adds ursoUMAP.app to ~/Applications (named ursoUMAP in the Dock and menu bar)
 um web        # web UI at http://127.0.0.1:8766  (ursoDATA uses 8765, so both can run)
 um demo       # synthetic PBMC-like data → full run → figures → PPTX, in ~1 minute
 ```

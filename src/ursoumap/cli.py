@@ -47,6 +47,7 @@ def main(argv=None):
     w = sub.add_parser("web", help="start the web UI"); w.add_argument("--host", default="127.0.0.1"); w.add_argument("--port", type=int, default=8766)
     w.add_argument("--no-browser", action="store_true")
     sub.add_parser("desktop", help="start the desktop app (needs PySide6)")
+    sub.add_parser("make-launcher", help="macOS: make ~/Applications/ursoUMAP.app (Dock and menu bar show ursoUMAP)")
     a = ap.parse_args(argv)
     from .project import Project, make_branch
 
@@ -117,6 +118,9 @@ def main(argv=None):
     elif a.cmd == "desktop":
         from .qt.app import main as qt_main
         qt_main()
+    elif a.cmd == "make-launcher":
+        from .launcher import make_mac_app
+        print(f"Made {make_mac_app()}  (open it from Finder, Launchpad or Spotlight; drag it to the Dock to keep it there)")
 
 
 def _export(p, rds=False):
