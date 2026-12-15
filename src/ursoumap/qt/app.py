@@ -667,6 +667,11 @@ class Main(QMainWindow):
                 b = QPushButton("Install"); b.setObjectName("inst"); b.setToolTip(f"Install {k} into this conda environment ({', '.join(info['packages'].get(k, []))})")
                 scaled(b, 0.85); b.setFixedHeight(rh - 4); b.clicked.connect(lambda _=False, k=k: self.install_tool(k)); h.addWidget(b)
             self.tool_box.addWidget(row)
+        missing = [k for k, v in d.items() if not v]
+        if missing and info["available"]:
+            b = QPushButton(f"Install all missing ({len(missing)})"); b.setObjectName("inst"); scaled(b, 0.9); b.setFixedHeight(int(rh * 1.15))
+            b.setToolTip("Installs " + ", ".join(missing) + " one after another")
+            b.clicked.connect(lambda _=False, m=missing: self.install_all(m)); self.tool_box.addWidget(b)
         if not info["available"]:
             why = QLabel(info["reason"]); why.setWordWrap(True); why.setStyleSheet("color:gray"); scaled(why, 0.8); self.tool_box.addWidget(why)
 
@@ -679,6 +684,21 @@ class Main(QMainWindow):
             install([name], log=self.bridge.line.emit)
             return detect(refresh=True)
         self.task(f"Install {name}", job, lambda d: self._detect_tools_async())
+
+    def install_all(self, names):
+        from ..tools import install_each, detect
+        if QMessageBox.question(self, "Install all missing", f"Install {', '.join(names)} into this environment?\n\n"
+                                "They are installed one after another; this can take 10–30 minutes. A failure is reported and the rest still install.") != QMessageBox.Yes:
+            return
+
+        def job():
+            res = install_each(names, log=self.bridge.line.emit); detect(refresh=True); return res
+
+        def done(res):
+            self._detect_tools_async(); bad = [n for n, v in (res or {}).items() if v != "ok"]
+            if bad:
+                QMessageBox.warning(self, "Install all missing", f"Not installed: {', '.join(bad)}. The OUTPUT log shows why.")
+        self.task("Install all missing", job, done)
 
     def _detect_tools_async(self):
         threading.Thread(target=self._detect_tools, daemon=True).start()

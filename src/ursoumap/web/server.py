@@ -92,7 +92,11 @@ def create_app(token: str | None = None) -> Flask:
             return err(install_info()["reason"])
         if any(n not in TOOLS for n in names):
             return err("unknown tool")
-        j = start_job("Install " + ", ".join(names), lambda: install(names, log=j.write))
+        if (request.get_json(silent=True) or {}).get("each"):   # Install all missing: one after another, a failure does not stop the rest
+            from ..tools import install_each
+            j = start_job("Install all missing", lambda: install_each(names, log=j.write))
+        else:
+            j = start_job("Install " + ", ".join(names), lambda: install(names, log=j.write))
         return jsonify(job=j.id)
 
     # ------------------------------------------------------------------ project open / new / params

@@ -138,6 +138,21 @@ def install(names: Sequence[str], log: Optional[Logger] = None):
         log("Done.")
 
 
+def install_each(names: Sequence[str], log: Optional[Logger] = None) -> dict:
+    """Install tools one after another, so one failure does not stop the rest. Returns {name: "ok" | error text}."""
+    log = log or print
+    out = {}
+    for i, n in enumerate(names, 1):
+        log(f"── {i}/{len(names)}: {n}")
+        try:
+            install([n], log=log); out[n] = "ok"
+        except Exception as e:   # keep going with the next tool
+            out[n] = str(e); log(f"✗ {n} failed: {e}")
+    bad = [n for n, v in out.items() if v != "ok"]
+    log(f"Installed {len(names) - len(bad)} of {len(names)}." + (f" Failed: {', '.join(bad)} (see the lines above)." if bad else ""))
+    return out
+
+
 def run(cmd: Sequence, log: Optional[Logger] = None, cwd=None, check=True) -> int:
     log = log or print
     cmd = [str(c) for c in cmd]
