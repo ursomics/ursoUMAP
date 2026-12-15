@@ -1351,7 +1351,8 @@ class Main(QMainWindow):
         self.studio_plot = (kind, args)
         if not getattr(self, "_studio_rebuild", False):   # a fresh visit: start a new undo history
             self.studio_hist, self.studio_redo = [], []
-            self.studio_from = getattr(self, "_studio_from_next", None); self._studio_from_next = None
+            # where "← Back to …" returns; a redraw of Plot studio itself (e.g. after Save figure) keeps it
+            self.studio_from = getattr(self, "_studio_from_next", None) or getattr(self, "studio_from", None); self._studio_from_next = None
         self._studio_rebuild = False
         split = QSplitter(); left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0)
         c, cv = card("Figure", S.SECTION_HELP["figure"]); kc = QComboBox()
@@ -1384,7 +1385,7 @@ class Main(QMainWindow):
         src = getattr(self, "studio_from", None)
         titles = {pg["key"]: pg["title"] for pg in PAGES}
         if src and src != "plots" and src in titles:
-            bk = QPushButton(f"← Back to {titles[src]}"); bk.setToolTip("Leave without saving"); bk.clicked.connect(lambda: self.go(src)); hb.addWidget(bk)
+            bk = QPushButton(f"← Back to {titles[src]}"); bk.setToolTip("Go back to the step you came from (unsaved changes are kept here until you leave)"); bk.clicked.connect(lambda: self.go(src)); hb.addWidget(bk)
         hb.addStretch(1); rv.addLayout(hb)
         if not hasattr(self, "_undo_keys"):   # Cmd/Ctrl+Z in Plot studio (a focused text box keeps its own undo)
             from PySide6.QtGui import QShortcut

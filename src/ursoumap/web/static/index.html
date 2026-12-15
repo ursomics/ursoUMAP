@@ -513,7 +513,7 @@ function renderStudio(m){
   </div><div><div class="row" style="margin-bottom:10px;gap:8px">
      <button class="btn sm" id="stUndo" title="Undo the last change (Cmd/Ctrl+Z)">↶ Undo</button><button class="btn sm" id="stRedo" title="Redo (Cmd/Ctrl+Shift+Z)">↷ Redo</button>
      <button class="btn sm" id="stDiscard" title="Go back to how this figure looked when you opened Plot studio">Discard changes</button>
-     ${STUDIO_FROM&&STUDIO_FROM!=='plots'&&PAGES().some(p=>p.key===STUDIO_FROM)?`<button class="btn sm" id="stBack" title="Leave without saving">← Back to ${esc(PAGES().find(p=>p.key===STUDIO_FROM).title)}</button>`:''}</div>
+     ${STUDIO_FROM&&STUDIO_FROM!=='plots'&&PAGES().some(p=>p.key===STUDIO_FROM)?`<button class="btn sm" id="stBack" title="Go back to the step you came from">← Back to ${esc(PAGES().find(p=>p.key===STUDIO_FROM).title)}</button>`:''}</div>
    <div class="stage"><div class="row"><input type="text" id="fname" placeholder="file name (optional)" style="flex:1;margin:0"><input type="text" id="ftitle" placeholder="slide title (optional)" style="flex:1;margin:0"><button class="btn pri" id="fsave">Save figure</button></div>
    <div class="hint" id="pmsg"></div><img id="pimg" alt=""></div>
    <div class="savedbox"><b>Saved figures</b> <span class="hint" title="${esc(PJ.outdir)}/figures">Pick them for the report on the next page.</span><div class="gal small" id="sgal"></div></div></div></div>`;
