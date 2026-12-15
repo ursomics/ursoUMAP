@@ -109,3 +109,64 @@ def write_rds(adata, path, outdir, log=print):
     RB.stage(adata, folder, embeddings=[k for k in adata.obsm if k.startswith("X_")], with_data=True)
     RB.run("write_rds", folder, dict(out=str(path)), log=log)
     return str(path)
+
+
+SAMPLE_COLS = ("sample", "sample_id", "orig.ident", "batch", "library_id", "donor")
+
+
+def suggest_sample_key(obs) -> str:
+    """A likely sample column: a common name with 2 .. n/20 distinct values."""
+    for c in SAMPLE_COLS:
+        if c in obs and 1 < obs[c].nunique() < max(2, len(obs) // 20):
+            return c
+    return ""
+
+
+def _peek_counts(elem) -> bool:
+    """Whole, non-negative numbers in the first part of a matrix stored in an .h5ad (dense or sparse)."""
+    import h5py
+    if isinstance(elem, h5py.Group):
+        if "data" not in elem:
+            return False
+        vals = elem["data"][: 200000]
+    else:
+        vals = elem[: min(200, elem.shape[0])].ravel()
+    vals = np.asarray(vals, dtype=np.float64)
+    return bool(vals.size == 0 or (np.all(vals >= 0) and np.allclose(vals, np.round(vals))))
+
+
+def inspect(path) -> tuple[dict, pd.DataFrame | None]:
+    """Look into an input file without loading the expression matrix.
+    Returns (info, obs): cells, genes, where the raw counts are, layers, columns, a likely sample column and species."""
+    from .. import genes as G
+    path = Path(str(path)).expanduser()
+    if not path.exists():
+        raise FileNotFoundError(f"{path} does not exist")
+    suf = path.suffix.lower()
+    info = dict(path=str(path), kind=suf.lstrip("."), size_mb=round(path.stat().st_size / 1e6, 1))
+    if suf != ".h5ad":
+        info["note"] = ("A Seurat .rds is opened with R when you press Run; its details show then." if suf == ".rds"
+                        else "Details show after you press Run.")
+        return info, None
+    import h5py
+    from anndata.io import read_elem
+    with h5py.File(path, "r") as f:
+        obs = read_elem(f["obs"])
+        var = read_elem(f["var"])
+        layers = list(f["layers"].keys()) if "layers" in f else []
+        has_raw = "raw" in f and "X" in f["raw"]
+        if "counts" in layers:
+            counts = "counts layer"
+        elif has_raw and _peek_counts(f["raw"]["X"]):
+            counts = ".raw"
+        elif "X" in f and _peek_counts(f["X"]):
+            counts = "X"
+        else:
+            cand = [k for k in layers if _peek_counts(f["layers"][k])]
+            counts = f"layer '{cand[0]}'" if cand else ""
+        obsm = list(f["obsm"].keys()) if "obsm" in f else []
+    obs.index = obs.index.astype(str)
+    info.update(n_cells=int(obs.shape[0]), n_genes=int(var.shape[0]), layers=layers, has_raw=bool(has_raw), counts=counts,
+                obsm=obsm, sample_key=suggest_sample_key(obs), species=G.guess_species(var.index),
+                barcodes=[str(x) for x in obs.index[:3]])
+    return info, obs

@@ -776,6 +776,8 @@ class Main(QMainWindow):
                 vals = form.values(); f = vals.get("path")
                 if f and vals.get("outdir") in ("", "ursoumap_out", str(Path.home() / "ursoumap_out")):
                     form.set_value("outdir", str(Path(f).with_suffix("")) + "_ursoumap"); form.set_value("name", Path(f).stem)
+                if f and Path(f).expanduser().is_file() and str(Path(f).expanduser()) != (p.inspect_info or {}).get("path"):
+                    QTimer.singleShot(0, lambda: self.inspect_file(form.values()))   # read the file as soon as it is chosen
             form.changed.connect(autofill)
         row = QHBoxLayout()
         b = primary(f"▶  Run {s['title']}".replace("&", "&&")); b.clicked.connect(lambda: self.run_step(s["key"])); row.addWidget(b)
@@ -784,7 +786,10 @@ class Main(QMainWindow):
         else:
             b2 = QPushButton("Open earlier output folder…"); b2.setToolTip("Continue an earlier analysis: pick its output folder (it has a project.json)")
             b2.clicked.connect(self.open_project); row.addWidget(b2)
-        row.addStretch(1); cv.addLayout(row); v.addWidget(c)
+        row.addStretch(1); cv.addLayout(row)
+        if s["key"] == "data":
+            self._file_info(cv)
+        v.addWidget(c)
         d = p.done.get(s["key"])
         c, cv = card("Result" + ("  (out of date: an earlier step was re-run)" if d and d.get("stale") else ""), S.SECTION_HELP["result"])
         if not d or p.adata is None:
@@ -816,8 +821,43 @@ class Main(QMainWindow):
         v.addWidget(c)
         if s["key"] == "markers" and p.adata is not None:
             self._labels_card(v)
-        if s["key"] == "data" and p.adata is not None:
+        if s["key"] == "data" and p.meta_target() is not None:
             self._meta_card(v)
+
+    # ------------------------------------------------------------ file details before Run (step 1)
+    def inspect_file(self, vals):
+        p = self.p
+        p.params["data"].update(vals)
+        try:
+            info = p.inspect(vals["path"])
+        except Exception as e:
+            self.status.showMessage(f"Could not read the file: {e}", 10000); return
+        sk = p.params["data"].get("sample_key")
+        if info.get("sample_key") and (not sk or (p.preview is not None and sk not in p.preview.obs)):
+            p.params["data"]["sample_key"] = info["sample_key"]
+        self.go(self.cur)
+
+    def _file_info(self, cv):
+        from ..project import urso_source
+        p = self.p; i = p.inspect_info
+        if not i or (p.adata is not None and urso_source(p.adata) == i.get("path")):
+            return
+        box = QFrame(); box.setObjectName("finfo"); bl = QVBoxLayout(box); bl.setContentsMargins(12, 10, 12, 10)
+        if i.get("note"):
+            t = f"<b>{Path(i['path']).name}</b> · {i['size_mb']} MB · {i['note']}"
+        else:
+            bits = [f"<b style='color:#1a7f4b'>{i['n_cells']:,} cells</b>", f"{i['n_genes']:,} genes",
+                    f"raw counts in {i['counts']}" if i["counts"] else "<b style='color:#c53030'>no raw counts found: set 'Raw counts are in'</b>",
+                    f"species looks {i['species']}", f"sample column: {i['sample_key']}" if i["sample_key"] else "no sample column found"]
+            if i.get("layers"):
+                bits.append("layers: " + ", ".join(i["layers"]))
+            if i.get("obsm"):
+                bits.append("embeddings: " + ", ".join(i["obsm"]))
+            bits.append(f"{len(p.obs_columns())} metadata columns (below)")
+            t = "<b>In this file</b> (read without loading the data; press Run to load it)<br>" + " &nbsp;·&nbsp; ".join(bits)
+        lb = QLabel(t); lb.setWordWrap(True); lb.setTextFormat(Qt.RichText); bl.addWidget(lb)
+        box.setStyleSheet("#finfo { border: 1px solid palette(mid); border-radius: 8px; }")
+        cv.addWidget(box)
 
     # ------------------------------------------------------------ cell metadata (step 1)
     def _meta_edit(self, op):
@@ -829,7 +869,7 @@ class Main(QMainWindow):
         self.status.showMessage(msg, 10000); self.go(self.cur); return True
 
     def _meta_card(self, v):
-        p = self.p; obs = p.adata.obs
+        p = self.p; obs = p.meta_target().obs
         c, cv = card("Cell metadata", S.SECTION_HELP["metadata"])
         tw = QTableWidget(); tw.setColumnCount(3); tw.setHorizontalHeaderLabels(["Column", "Values", "Examples"]); tw.verticalHeader().hide()
         tw.setSelectionBehavior(QAbstractItemView.SelectRows); tw.setSelectionMode(QAbstractItemView.SingleSelection); tw.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -894,7 +934,7 @@ class Main(QMainWindow):
 
         def from_barcode():
             d = QDialog(self); d.setWindowTitle("New column from the cell barcode"); dl = QVBoxLayout(d)
-            ex = [str(x) for x in p.adata.obs_names[:3]]
+            ex = [str(x) for x in p.meta_target().obs_names[:3]]
             dl.addWidget(dim("Barcodes look like: " + ", ".join(ex)))
             fl = QFormLayout(); nm = QLineEdit("sample"); sp = QLineEdit("-"); pt = QComboBox(); pt.setEditable(True); pt.addItems(["last", "first", "2", "3", "4"])
             fl.addRow("New column", nm); fl.addRow("Split at", sp); fl.addRow("Take part", pt); dl.addLayout(fl)

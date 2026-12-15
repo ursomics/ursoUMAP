@@ -59,7 +59,7 @@ def create_app(token: str | None = None) -> Flask:
     # ------------------------------------------------------------------ state
     def project_state(p: Project):
         a = p.adata
-        return dict(params=p.params, status=p.status(), done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, style=p.style,
+        return dict(params=p.params, status=p.status(), done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, inspect=_clean(p.inspect_info) if p.inspect_info else None, has_obs=p.meta_target() is not None, style=p.style,
                     outdir=str(p.outdir), name=p.name, branch=p.branch, branches=(st.root.branches if st.root else []),
                     has_data=a is not None, n_cells=int(a.n_obs) if a is not None else 0, n_genes=int(a.n_vars) if a is not None else 0,
                     obs=p.obs_columns(), bases=p.bases(), layers=list(a.layers) if a is not None else [],
@@ -276,17 +276,34 @@ def create_app(token: str | None = None) -> Flask:
 
     @app.get("/api/meta/values")
     def meta_values():
-        p = P(); col = request.args.get("column", "")
-        if p.adata is None or col not in p.adata.obs:
+        p = P(); col = request.args.get("column", ""); a = p.meta_target()
+        if a is None or col not in a.obs:
             return err(f"No column '{col}'")
         return jsonify(column=col, values=p.meta_values(col))
 
     @app.get("/api/meta/barcodes")
     def meta_barcodes():
-        p = P()
-        if p.adata is None:
-            return err("Open a data file first.")
-        return jsonify(barcodes=[str(x) for x in p.adata.obs_names[:5]])
+        p = P(); a = p.meta_target()
+        if a is None:
+            return err("Choose an input file first.")
+        return jsonify(barcodes=[str(x) for x in a.obs_names[:5]])
+
+    @app.post("/api/inspect")
+    def inspect_file():
+        """Look into the chosen input file before Run: cells, genes, raw counts, columns, likely sample column, species."""
+        d = request.get_json() or {}; p = P()
+        try:
+            if d.get("params"):
+                p.params["data"] = S.coerce("data", {**p.params["data"], **d["params"]})
+            path = d.get("path") or p.params["data"].get("path")
+            info = p.inspect(path)
+            p.params["data"]["path"] = str(path)
+            sk = p.params["data"].get("sample_key")
+            if info.get("sample_key") and (not sk or (p.preview is not None and sk not in p.preview.obs)):
+                p.params["data"]["sample_key"] = info["sample_key"]
+        except Exception as e:
+            return err(e)
+        return jsonify(info=_clean(info), project=project_state(p))
 
     # ------------------------------------------------------------------ plots
     @app.post("/api/plot/preview")

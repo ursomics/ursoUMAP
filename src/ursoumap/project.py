@@ -32,6 +32,8 @@ class Project:
         self.labels: dict = {}          # column -> {groupby, map{cluster: label}}
         self.branches: list = []        # names of sub-projects in branches/
         self.meta_ops: list = []        # cell-metadata edits (see meta.py), replayed whenever data is loaded
+        self.preview = None             # obs-only AnnData of an input file that was looked at but not run yet
+        self.inspect_info = None        # what io.inspect found in that file
         self.parent = parent            # path of the parent project's folder (for branches)
         self.branch = branch            # this branch's name
         self.style = copy.deepcopy(S.STYLE_DEFAULTS)
@@ -179,11 +181,12 @@ class Project:
 
     # ------------------------------------------------------------------ helpers used by the UIs
     def obs_columns(self):
-        if self.adata is None:
+        a = self.meta_target()
+        if a is None:
             return []
         out = []
-        for c in self.adata.obs.columns:
-            s = self.adata.obs[c]
+        for c in a.obs.columns:
+            s = a.obs[c]
             cat = str(s.dtype) in ("category", "object", "bool") or (s.dtype.kind in "iu" and s.nunique() <= 60)
             out.append(dict(name=c, categorical=bool(cat), n=int(s.nunique()) if cat else None))
         return out
@@ -282,13 +285,34 @@ class Project:
         M.replay(adata, self.meta_ops, self.log)
         return adata
 
+    def inspect(self, path) -> dict:
+        """Look into an input file before running step 1 (no expression matrix is loaded)."""
+        from . import io as IO, meta as M
+        info, obs = IO.inspect(path)
+        self.inspect_info = info
+        self.preview = None
+        if obs is not None:
+            self.preview = ad.AnnData(obs=obs)
+            self.preview.obs_names_make_unique()
+            M.replay(self.preview, self.meta_ops, lambda m: None)
+        return info
+
+    def meta_target(self):
+        """The cell table that metadata edits and column lists use: the file just chosen, until it is run, else the data."""
+        if self.preview is not None:
+            src = urso_source(self.adata) if self.adata is not None else None
+            if self.adata is None or src != (self.inspect_info or {}).get("path"):
+                return self.preview
+        return self.adata
+
     def meta_edit(self, op: dict) -> str:
         """Apply one metadata edit (meta.py) to the current data, remember it and save."""
         from . import meta as M
-        if self.adata is None:
-            raise RuntimeError("Open a data file first (step 1).")
+        a = self.meta_target()
+        if a is None:
+            raise RuntimeError("Choose an input file first (step 1).")
         op = {k: v for k, v in dict(op).items() if v not in (None, "")}
-        msg = M.apply(self.adata, op, self.log)
+        msg = M.apply(a, op, self.log)
         if op["kind"] == "import":   # keep a copy, so the edit still works if the original table moves
             src = Path(op["table"]).expanduser()
             n = sum(o["kind"] == "import" for o in self.meta_ops) + 1
@@ -303,12 +327,14 @@ class Project:
                     if v == old and (k.endswith("_key") or k == "groupby"):
                         step[k] = new
         self.meta_ops.append(op)
-        self._save_current(); self.save(); self.log(msg)
+        if a is self.adata:
+            self._save_current()
+        self.save(); self.log(msg)
         return msg
 
     def meta_values(self, col):
         """Values of one column with their cell counts (for the 'edit values' table)."""
-        s = self.adata.obs[col].astype(str); n = s.value_counts()
+        s = self.meta_target().obs[col].astype(str); n = s.value_counts()
         return [dict(name=v, n=int(n[v])) for v in sorted(n.index, key=_natkey)[:500]]
 
     def _save_current(self):
@@ -324,6 +350,11 @@ class Project:
 
     def remove_figure(self, fid):
         self.figures = [f for f in self.figures if f["id"] != fid]; self.save()
+
+
+def urso_source(adata):
+    u = adata.uns.get("urso", {}) if adata is not None else {}
+    return str(Path(u["source"]).expanduser()) if isinstance(u, dict) and u.get("source") else None
 
 
 def _natkey(x):

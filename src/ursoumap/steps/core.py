@@ -42,11 +42,11 @@ def run_data(p, _adata, prm):
     if p.meta_ops:
         p.log(f"Re-applying {len(p.meta_ops)} cell metadata edit(s)")
         p._replay(adata)
+    p.preview = None; p.inspect_info = None
     sk = prm.get("sample_key")
     if not sk:
-        for c in ("sample", "sample_id", "orig.ident", "batch", "library_id", "donor"):
-            if c in adata.obs and 1 < adata.obs[c].nunique() < max(2, adata.n_obs // 20):
-                sk = c; break
+        from ..io import suggest_sample_key
+        sk = suggest_sample_key(adata.obs)
         if sk:
             p.params["data"]["sample_key"] = sk; p.log(f"Sample column: '{sk}' (found automatically)")
     if sk and sk not in adata.obs:

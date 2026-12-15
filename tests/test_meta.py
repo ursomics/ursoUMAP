@@ -50,3 +50,14 @@ def test_project_edits_replay(tmp_path, demo_h5ad):
     assert len(q.meta_ops) == 2 and "condition" in q.adata.obs
     q.run_step("data")   # re-reads the file: edits are applied again
     assert "donor" in q.adata.obs and "condition" in q.adata.obs and sk not in q.adata.obs
+
+
+def test_inspect_before_run(tmp_path, demo_h5ad):
+    from ursoumap.project import Project
+    p = Project(tmp_path / "out")
+    info = p.inspect(demo_h5ad)
+    assert info["n_cells"] > 0 and info["counts"] == "X" and info["sample_key"] == "sample" and p.adata is None
+    assert "sample" in [o["name"] for o in p.obs_columns()]
+    p.meta_edit(dict(kind="map", source="sample", column="group", map={"S1": "a"}))   # edited before Run
+    p.params["data"]["path"] = str(demo_h5ad); p.run_step("data")
+    assert "group" in p.adata.obs and p.meta_target() is p.adata

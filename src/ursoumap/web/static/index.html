@@ -210,6 +210,8 @@ pre.log{font-size:calc(var(--fs) - 2px)}
 body.resizing{cursor:col-resize;user-select:none}
 @media (max-width:860px){.app{grid-template-columns:1fr}#sideGrip{display:none}}
 main{max-width:1200px}
+.finfo{margin-top:14px;padding:12px 14px;border:1px solid var(--line,#e5e7eb);border-radius:10px;background:var(--bg)}
+.finfo .fi-h{font-weight:600;margin-bottom:6px}.chip.bad{color:var(--err)}
 </style>
 </head>
 <body>
@@ -306,11 +308,11 @@ function renderStep(m,s){
   h+=`<div class="card"><h2>Settings</h2>${hlp('settings')}<div class="fgrid" id="form">${s.fields.map(f=>fieldHTML(s.key,f,v[f.key])).join('')}</div>
      <div class="runbar"><button class="btn pri" id="runStep">&#9654;&ensp;Run ${esc(s.title)}</button>
      ${s.key!=='data'?`<button class="btn" id="runFrom" title="Run this step and every step after it">Run this and all later steps</button>`:`<button class="btn" id="openProj" title="Continue an earlier analysis: pick its output folder (it has a project.json)">Open earlier output folder…</button>`}
-     <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div></div>`;
+     <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div>${s.key==='data'?fileInfoHTML():''}</div>`;
   h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2>${hlp('result')}<div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}</div>
       <div class="prev" id="prev"></div></div>`;
   if(s.key==='markers')h+=labelsCard();
-  if(s.key==='data'&&PJ.has_data)h+=metaCard();
+  if(s.key==='data'&&PJ.has_obs)h+=metaCard();
   m.innerHTML=h;
   wireForm(m,s.key,s.fields);
   $('#runStep').onclick=()=>runStep(s.key,readForm(s.key,s.fields));
@@ -319,7 +321,7 @@ function renderStep(m,s){
   if(s.key==='data')wireProject();
   if(d&&PJ.has_data){previews(s.key);extraResult(s.key,d)}
   if(s.key==='markers')wireLabels();
-  if(s.key==='data'&&PJ.has_data)wireMeta();
+  if(s.key==='data'&&PJ.has_obs)wireMeta();
 }
 function resultHTML(k,d){
   let h=`<div class="res"><span class="chip ok">${esc(d.summary||'')}</span><span class="chip">${(d.n_cells||0).toLocaleString()} cells</span><span class="chip">${(d.n_genes||0).toLocaleString()} genes</span><span class="chip">${d.time??''} s · ${esc(d.at||'')}</span></div>`;
@@ -355,7 +357,9 @@ function hlp(k){const t=(ST.section_help||{})[k];return t?`<p class="why">${esc(
 function wireProject(){
   $('#openProj').onclick=()=>pick(null,'folder',async p=>{try{PJ=await jpost('/api/project/open',{path:p});toast('Opened '+PJ.name);go('data')}catch(e){toast(e.message,1)}});
   const pathEl=$('#f_data_path'),out=$('#f_data_outdir'),nm=$('#f_data_name');
-  pathEl.addEventListener('change',()=>{const p=pathEl.value.trim();if(!p)return;const base=p.replace(/\.[^./\\]+$/,'');if(!out.value||/(^|[\/])ursoumap_out$/.test(out.value))out.value=base+'_ursoumap';if(!nm.value||nm.value==='project')nm.value=base.split(/[\\/]/).pop()});
+  pathEl.addEventListener('change',async()=>{const p=pathEl.value.trim();if(!p)return;const base=p.replace(/\.[^./\\]+$/,'');if(!out.value||/(^|[\/])ursoumap_out$/.test(out.value))out.value=base+'_ursoumap';if(!nm.value||nm.value==='project')nm.value=base.split(/[\\/]/).pop();
+    $('#stepMsg').innerHTML='<span class="spin"></span> Reading the file…';
+    try{const s=ST.steps.find(x=>x.key==='data');const r=await jpost('/api/inspect',{path:p,params:readForm('data',s.fields)});PJ=r.project;navRender();render()}catch(e){$('#stepMsg').textContent='';toast(e.message,1)}});
 }
 
 /* ------------------------------------------------------------------ running */
@@ -370,6 +374,15 @@ async function follow(id,onDone){JOB=id;let n=0;$('#logDock').classList.remove('
 async function refresh(){PJ=await jget('/api/project');navRender();render()}
 
 /* ------------------------------------------------------------------ cell metadata (step 1) */
+function fileInfoHTML(){const i=PJ.inspect;if(!i||(PJ.urso&&PJ.urso.source===i.path&&PJ.has_data))return '';
+  if(i.note)return `<div class="finfo"><b>${esc(i.path.split('/').pop())}</b> · ${i.size_mb} MB · ${esc(i.note)}</div>`;
+  const sp={human:'human',mouse:'mouse'}[i.species]||i.species;
+  return `<div class="finfo"><div class="fi-h">In this file (read without loading the data; press Run to load it)</div><div class="res">
+    <span class="chip ok">${i.n_cells.toLocaleString()} cells</span><span class="chip">${i.n_genes.toLocaleString()} genes</span>
+    <span class="chip ${i.counts?'':'bad'}">${i.counts?'raw counts in '+esc(i.counts):'no raw counts found: set “Raw counts are in”'}</span>
+    <span class="chip">species looks ${esc(sp)}</span><span class="chip">${i.sample_key?'sample column: '+esc(i.sample_key):'no sample column found'}</span>
+    ${i.layers.length?`<span class="chip">layers: ${i.layers.map(esc).join(', ')}</span>`:''}${i.obsm.length?`<span class="chip">embeddings: ${i.obsm.map(esc).join(', ')}</span>`:''}
+    <span class="chip">${(PJ.obs||[]).length} metadata columns (below)</span></div></div>`}
 function metaCard(){const ops=PJ.meta_ops||[];
   return `<div class="card" id="metaCard"><h2>Cell metadata</h2>${hlp('metadata')}
   <div class="tw" style="margin-top:8px;max-height:360px"><table class="lab"><tr><th>Column</th><th>Values</th><th></th></tr>${(PJ.obs||[]).map(o=>`<tr><td><b>${esc(o.name)}</b></td><td class="num">${o.categorical?o.n.toLocaleString():'number'}</td>
