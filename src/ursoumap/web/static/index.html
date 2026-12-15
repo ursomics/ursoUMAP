@@ -201,13 +201,17 @@ table.t{font-size:calc(var(--fs) - 1.5px)}table.t th,table.t td{padding:7px 9px}
 .pv .pt{font-size:calc(var(--fs) - 1.5px)}
 .chip,.badge,.res .chip{font-size:calc(var(--fs) - 2px)}
 pre.log{font-size:calc(var(--fs) - 2px)}
-.app{grid-template-columns:290px minmax(0,1fr)}
+.app{grid-template-columns:var(--side,290px) minmax(0,1fr)}
+#sideGrip{position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;z-index:5}#sideGrip:hover,#sideGrip.drag{background:var(--accent);opacity:.7}
+body.resizing{cursor:col-resize;user-select:none}
+@media (max-width:860px){.app{grid-template-columns:1fr}#sideGrip{display:none}}
 main{max-width:1200px}
 </style>
 </head>
 <body>
 <div class="app">
 <aside class="side">
+  <div id="sideGrip" title="Drag to change the menu width (double-click to reset)"></div>
   <div class="brand"><img class="logo" src="/logo.png" alt="ursoUMAP logo"><div><b>urso<span>UMAP</span></b><small>.h5ad / .rds &rarr; clusters &amp; report</small></div></div>
   <div class="branchbox hide" id="branchBox">Branch<select id="branchSel"></select></div>
   <div id="nav"></div>
@@ -556,6 +560,13 @@ async function tools(refresh){const t=await jget('/api/tools'+(refresh?'?refresh
 /* ------------------------------------------------------------------ start */
 $('#logBar').onclick=e=>{if(e.target.id==='logClear')return;const d=$('#logDock');d.classList.toggle('min');$('#logTog').textContent=d.classList.contains('min')?'▲':'▼'};
 $('#logClear').onclick=()=>$('#log').textContent='';
+/* drag the right edge of the left menu to change its width (remembered) */
+(()=>{const g=$('#sideGrip'),root=document.documentElement,set=w=>{w=Math.max(200,Math.min(520,Math.round(w)));root.style.setProperty('--side',w+'px');return w};
+const saved=+localStorage.getItem('um-side');if(saved)set(saved);
+g.addEventListener('pointerdown',e=>{e.preventDefault();g.setPointerCapture(e.pointerId);g.classList.add('drag');document.body.classList.add('resizing');
+  const mv=ev=>set(ev.clientX),up=ev=>{g.releasePointerCapture(e.pointerId);g.classList.remove('drag');document.body.classList.remove('resizing');localStorage.setItem('um-side',set(ev.clientX));g.removeEventListener('pointermove',mv);g.removeEventListener('pointerup',up)};
+  g.addEventListener('pointermove',mv);g.addEventListener('pointerup',up)});
+g.addEventListener('dblclick',()=>{root.style.setProperty('--side','290px');localStorage.setItem('um-side','290')})})();
 $$('#fsz button').forEach(b=>b.onclick=()=>setFs(b.dataset.fs));setFs(localStorage.getItem('um-fs')||'large');$$('#theme button').forEach(b=>b.onclick=()=>setTheme(b.dataset.th));setTheme(localStorage.getItem('uo-theme')||'dark');
 (async()=>{ST=await jget('/api/state');PJ=ST.project;go(PJ.has_data?'cluster':'data');if(!PJ.has_data)go('data');tools()})();
 </script>

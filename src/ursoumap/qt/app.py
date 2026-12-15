@@ -331,7 +331,7 @@ class Main(QMainWindow):
     def _build(self):
         self._style()
         root = QWidget(); hl = QHBoxLayout(root); hl.setContentsMargins(0, 0, 0, 0); hl.setSpacing(0)
-        side = QFrame(); side.setObjectName("sidein"); side.setMinimumWidth(270); self.side = side
+        side = QFrame(); side.setObjectName("sidein"); side.setMinimumWidth(210); self.side = side
         sv = QVBoxLayout(side); sv.setContentsMargins(14, 16, 14, 12); sv.setSpacing(10)
         br = QHBoxLayout(); logo = QLabel(); pm = QPixmap(str(STATIC / "logo.png"))
         if not pm.isNull():
@@ -346,7 +346,7 @@ class Main(QMainWindow):
             it = QListWidgetItem(); it.setData(Qt.UserRole, pg["key"]); it.setData(Qt.UserRole + 4, pg["n"])
             it.setData(NAV_TITLE, pg["title"]); it.setData(NAV_SUB, pg.get("sub", "")); self.nav.addItem(it)
         self.nav.currentRowChanged.connect(lambda r: self.go(PAGES[r]["key"]) if r >= 0 else None)
-        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sv.addWidget(self.nav); self.nav.installEventFilter(self)
+        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.nav.setResizeMode(QListWidget.Adjust); sv.addWidget(self.nav); self.nav.installEventFilter(self)
         self.run_side = primary("▶  Run remaining steps"); self.run_side.setMinimumHeight(36); self.run_side.clicked.connect(self.run_remaining); sv.addWidget(self.run_side)
         sv.addStretch(1)
         ln = QFrame(); ln.setObjectName("sideline"); ln.setFixedHeight(1); sv.addWidget(ln)
@@ -360,8 +360,14 @@ class Main(QMainWindow):
         self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(0); sv.addLayout(self.tool_box)
         cp = QLabel("© 2026 Ursus (@ursomics)"); cp.setStyleSheet("color:gray"); scaled(cp, 0.85); sv.addSpacing(4); sv.addWidget(cp)
         ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
-        ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); self.side_scroll = ssc; ssc.setFixedWidth(max(300, int(self.fontMetrics().averageCharWidth() * 34))); hl.addWidget(ssc)
-        self.stack = QStackedWidget(); hl.addWidget(self.stack, 1)
+        ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); self.side_scroll = ssc; ssc.setMinimumWidth(220)
+        self.stack = QStackedWidget()
+        # drag the line between the left menu and the page to change the menu width (remembered)
+        self.split = QSplitter(Qt.Horizontal); self.split.setObjectName("mainsplit"); self.split.setChildrenCollapsible(False); self.split.setHandleWidth(5)
+        self.split.addWidget(ssc); self.split.addWidget(self.stack); self.split.setStretchFactor(0, 0); self.split.setStretchFactor(1, 1)
+        sw = int(self.settings.value("side_width", 0) or 0) or max(280, int(self.fontMetrics().averageCharWidth() * 34))
+        self.split.setSizes([sw, 1000]); self.split.splitterMoved.connect(lambda *_: self.settings.setValue("side_width", self.split.sizes()[0]))
+        hl.addWidget(self.split, 1)
         self.setCentralWidget(root)
         self.status = QStatusBar(); self.setStatusBar(self.status)
         self.progress = QProgressBar(); self.progress.setFixedWidth(260); self.progress.setTextVisible(True); self.progress.hide()
@@ -372,13 +378,12 @@ class Main(QMainWindow):
     def _style(self):
         pt = QApplication.font().pointSizeF(); ind = max(22, int(pt * 1.6)); rad = ind // 2 + 1; chk, dot = _indicator_images(); chev = _indicator_images(True)
         ch = int(pt * 2.9); px = max(12, int(pt * 0.9))
-        if hasattr(self, "side_scroll"):
-            self.side_scroll.setFixedWidth(max(300, int(self.fontMetrics().averageCharWidth() * 34)))
         self.setStyleSheet(f"""
             #side, #sidein {{ border-right: 1px solid palette(mid); }}
             #nav {{ border: none; background: transparent; outline: 0; }}
             #card {{ border: 1px solid palette(mid); border-radius: 10px; }}
             #sideline {{ background: palette(mid); }}
+            QSplitter#mainsplit::handle {{ background: transparent; }} QSplitter#mainsplit::handle:hover {{ background: {ACCENT}; }}
             QFrame#seg {{ background: palette(alternate-base); border-radius: 9px; }}
             QFrame#seg QPushButton {{ border: none; background: transparent; color: gray; border-radius: 7px; min-height: {int(ch * 0.8)}px; padding: 0 4px; }}
             QFrame#seg QPushButton:hover {{ color: palette(text); }}
@@ -1214,7 +1219,7 @@ class Main(QMainWindow):
 
 def default_font_size():
     sys_pt = QFontDatabase.systemFont(QFontDatabase.GeneralFont).pointSizeF()
-    return round((sys_pt if sys_pt > 0 else 13.0) + 4, 1)   # large text by default (View → Zoom in / out to change)
+    return round((sys_pt if sys_pt > 0 else 13.0) + 2, 1)   # a bit larger than the system text (A A A switch or View → Zoom to change)
 
 
 def _mac_app_name(name):
@@ -1249,6 +1254,8 @@ def main(argv=None):
     if ic.exists():
         app.setWindowIcon(QIcon(str(ic)))
     s = QSettings("ursoSOFT", "ursoUMAP")
+    if s.value("font_scheme") != "2":   # default text got smaller (Dec 2026): drop a size saved under the old default
+        s.remove("font_size"); s.setValue("font_scheme", "2")
     f = app.font(); f.setPointSizeF(float(s.value("font_size", default_font_size()))); app.setFont(f)
     apply_appearance(app, s.value("appearance", "dark"))
     w = Main(); w.show()
