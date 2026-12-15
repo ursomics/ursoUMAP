@@ -969,19 +969,50 @@ class Main(QMainWindow):
             if not cols:
                 QMessageBox.information(self, "Cell metadata", "There is no column to group by yet. Add one from the barcode or import a table first."); return
             d = QDialog(self); d.setWindowTitle("Add information per sample"); d.resize(760, 560); dl = QVBoxLayout(d)
-            dl.addWidget(dim("One row per sample (or per value of the column you pick). Type the new columns' names, then fill in a value for each row: "
-                             "for example condition, age, sex. Paste a column from Excel with Cmd/Ctrl+V. Empty cells keep their current value."))
+            dl.addWidget(dim("One row per sample (or per value of the column you pick). Press ＋ Add column for each piece of information "
+                             "(condition, age, sex …), then fill in a value for each row. Paste from Excel with Cmd/Ctrl+V. Empty cells keep their current value."))
             fl = QFormLayout(); src = QComboBox(); src.addItems(cols)
             sk = p.params["data"].get("sample_key")
             if sk in cols:
                 src.setCurrentText(sk)
-            names = QLineEdit("condition"); names.setPlaceholderText("condition, age, sex")
-            fl.addRow("One row per value of", src); fl.addRow("New columns (comma separated)", names); dl.addLayout(fl)
+            fl.addRow("One row per value of", src); dl.addLayout(fl)
+            names = ["condition"]
+            tb = QHBoxLayout(); dl.addLayout(tb)
             t = QTableWidget(); t.verticalHeader().hide(); dl.addWidget(t, 1)
+            dl.addWidget(dim("Rows are the samples found in your data, so they are fixed here. Double-click a column title to rename it."))
             state = {}
 
             def cur_names():
-                return [x.strip() for x in names.text().split(",") if x.strip()]
+                return list(names)
+
+            def add_col():
+                n, ok = QInputDialog.getText(d, "Add column", "Name of the new column (e.g. condition, age, sex)")
+                n = n.strip()
+                if ok and n and n not in names:
+                    keep(); names.append(n); build(); t.setCurrentCell(0, t.columnCount() - 1); t.setFocus()
+
+            def remove_col():
+                j = t.currentColumn()
+                if not names:
+                    return
+                i = j - 2 if j >= 2 else len(names) - 1
+                keep(); names.pop(i); build()
+
+            def rename_col(j):
+                if j < 2:
+                    return
+                old = names[j - 2]
+                n, ok = QInputDialog.getText(d, "Rename column", "New name", text=old)
+                n = n.strip()
+                if ok and n and n not in names:
+                    keep()
+                    for k in [k for k in state if k[1] == old]:
+                        state[(k[0], n)] = state.pop(k)
+                    names[j - 2] = n; build()
+            for txt, fn in (("＋  Add column", add_col), ("－  Remove column", remove_col)):
+                b = QPushButton(txt); b.clicked.connect(fn); tb.addWidget(b)
+            tb.addStretch(1)
+            t.horizontalHeader().sectionDoubleClicked.connect(rename_col)
 
             def keep():   # remember what was typed before rebuilding
                 for i in range(t.rowCount()):
@@ -1000,7 +1031,7 @@ class Main(QMainWindow):
                             it.setFlags(it.flags() & ~Qt.ItemIsEditable)
                         t.setItem(i, j, it)
                 t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-            src.currentTextChanged.connect(lambda _: (state.clear(), build())); names.editingFinished.connect(build); build()
+            src.currentTextChanged.connect(lambda _: (state.clear(), build())); build()
 
             def paste(e, orig=t.keyPressEvent):
                 if e.matches(QKeySequence.Paste):

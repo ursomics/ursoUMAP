@@ -413,18 +413,25 @@ function wireMeta(){
   $$('[data-mval]').forEach(b=>b.onclick=()=>values(b.dataset.mval));
   $('#mPer').onclick=()=>{const cols=(PJ.obs||[]).filter(o=>o.categorical);if(!cols.length){toast('There is no column to group by yet. Add one from the barcode or import a table first.',1);return}
     const typed={};
-    panel.innerHTML=`<div class="card" style="margin-top:12px"><h2>Add information per sample</h2><p class="d">One row per sample (or per value of the column you pick). Type the new columns' names, then fill in a value for each row, for example condition, age, sex. You can paste a block from Excel. Empty cells keep their current value.</p>
+    panel.innerHTML=`<div class="card" style="margin-top:12px"><h2>Add information per sample</h2><p class="d">One row per sample (or per value of the column you pick). Press <b>＋ Add column</b> for each piece of information (condition, age, sex …), then fill in a value for each row. You can paste a block from Excel. Empty cells keep their current value.</p>
       <div class="grid"><label class="f">One row per value of<select id="mpSrc">${cols.map(o=>`<option ${o.name===PJ.params.data.sample_key?'selected':''}>${esc(o.name)}</option>`).join('')}</select></label>
-      <label class="f">New columns (comma separated)<input type="text" id="mpNames" value="condition" placeholder="condition, age, sex"></label></div>
+</div>
+      <div class="row" style="margin-top:10px;gap:8px"><button class="btn" id="mpAdd">＋ Add column</button><button class="btn" id="mpDel">－ Remove column</button></div>
       <div class="tw" style="margin-top:10px;max-height:420px"><table class="lab" id="mpT"></table></div>
+      <p class="hint">Rows are the samples found in your data, so they are fixed here. Click a column title to rename it.</p>
       <div class="runbar"><button class="btn pri" id="mpGo">Add to the cells</button><button class="btn" id="mpCancel">Cancel</button></div></div>`;
-    const names=()=>$('#mpNames').value.split(',').map(x=>x.trim()).filter(Boolean);
+    const NM=['condition'];let curCol=null;const names=()=>NM;
     const keep=()=>$$('#mpT input').forEach(el=>typed[el.dataset.r+'\u0001'+el.dataset.c]=el.value);
     const build=async()=>{keep();const src=$('#mpSrc').value,nm=names();let r;try{r=await jget('/api/meta/table?source='+encodeURIComponent(src)+'&columns='+encodeURIComponent(nm.join(',')))}catch(e){toast(e.message,1);return}
-      $('#mpT').innerHTML=`<tr><th>${esc(src)}</th><th>Cells</th>${nm.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>`+r.rows.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td class="num">${x.n.toLocaleString()}</td>${nm.map(c=>{const k=x.name+'\u0001'+c;return `<td><input type="text" data-r="${esc(x.name)}" data-c="${esc(c)}" value="${esc(k in typed?typed[k]:(x.cols[c]||''))}"></td>`}).join('')}</tr>`).join('');
+      $('#mpT').innerHTML=`<tr><th>${esc(src)}</th><th>Cells</th>${nm.map(c=>`<th data-h="${esc(c)}" style="cursor:pointer" title="Click to rename">${esc(c)} ✎</th>`).join('')}</tr>`+r.rows.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td class="num">${x.n.toLocaleString()}</td>${nm.map(c=>{const k=x.name+'\u0001'+c;return `<td><input type="text" data-r="${esc(x.name)}" data-c="${esc(c)}" value="${esc(k in typed?typed[k]:(x.cols[c]||''))}"></td>`}).join('')}</tr>`).join('');
+      $$('#mpT th[data-h]').forEach(th=>th.onclick=()=>{const o=th.dataset.h,n=(prompt('Rename column',o)||'').trim();if(!n||n===o||NM.includes(n))return;keep();
+        for(const k of Object.keys(typed)){const [r,c]=k.split('\u0001');if(c===o){typed[r+'\u0001'+n]=typed[k];delete typed[k]}}NM[NM.indexOf(o)]=n;build()});
+      $$('#mpT input').forEach(el=>el.addEventListener('focus',()=>curCol=el.dataset.c));
       const all=$$('#mpT input'),nc=nm.length;all.forEach((el,i)=>el.addEventListener('paste',e=>{const t=(e.clipboardData||window.clipboardData).getData('text');if(!/[\t\n]/.test(t))return;e.preventDefault();
         const r0=Math.floor(i/nc),c0=i%nc;t.replace(/\r?\n$/,'').split(/\r?\n/).forEach((line,a)=>line.split('\t').forEach((v,b)=>{const el2=all[(r0+a)*nc+c0+b];if(el2&&c0+b<nc)el2.value=v.trim()}))}))};
-    $('#mpSrc').onchange=()=>{for(const k in typed)delete typed[k];build()};$('#mpNames').onchange=build;build();
+    $('#mpSrc').onchange=()=>{for(const k in typed)delete typed[k];build()};build();
+    $('#mpAdd').onclick=async()=>{const n=(prompt('Name of the new column (e.g. condition, age, sex)')||'').trim();if(!n||NM.includes(n))return;keep();NM.push(n);await build();const ins=$$(`#mpT input`).filter(el=>el.dataset.c===n);ins[0]&&ins[0].focus()};
+    $('#mpDel').onclick=()=>{if(!NM.length)return;keep();const i=curCol&&NM.includes(curCol)?NM.indexOf(curCol):NM.length-1;NM.splice(i,1);curCol=null;build()};
     $('#mpCancel').onclick=()=>panel.innerHTML='';
     $('#mpGo').onclick=async()=>{keep();const src=$('#mpSrc').value;let n=0;
       for(const c of names()){const map={};$$('#mpT input').filter(el=>el.dataset.c===c&&el.value.trim()).forEach(el=>map[el.dataset.r]=el.value.trim());if(!Object.keys(map).length)continue;
