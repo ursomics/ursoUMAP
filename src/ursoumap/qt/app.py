@@ -107,6 +107,27 @@ def card(title=None, desc=None):
     return box, v
 
 
+def fold_card(title, desc, settings, key, default=True):
+    """A card whose heading opens and closes it (remembered per section)."""
+    box = QFrame(); box.setObjectName("card")
+    v = QVBoxLayout(box); v.setContentsMargins(20, 12, 20, 12); v.setSpacing(8)
+    head = scaled(QPushButton(), 1.2, True); head.setObjectName("foldhead"); head.setCursor(Qt.PointingHandCursor); head.setFlat(True)
+    head.setStyleSheet("QPushButton#foldhead{text-align:left;border:none;background:transparent;padding:4px 0;}")
+    body = QWidget(); bv = QVBoxLayout(body); bv.setContentsMargins(0, 0, 0, 6); bv.setSpacing(8)
+    if desc:
+        bv.addWidget(dim(desc))
+    v.addWidget(head); v.addWidget(body)
+    sk = f"studio_open/{key}"
+    is_open = settings.value(sk, default)
+    is_open = is_open if isinstance(is_open, bool) else str(is_open).lower() == "true"
+
+    def show(o):
+        body.setVisible(o); head.setText(("▾  " if o else "▸  ") + title); head.setToolTip("Click to " + ("hide" if o else "show") + " these settings")
+    head.clicked.connect(lambda: (settings.setValue(sk, not body.isVisible()), show(not body.isVisible())))
+    show(is_open)
+    return box, bv
+
+
 def primary(text):
     b = QPushButton(text); b.setObjectName("primary"); return b
 
@@ -1288,7 +1309,7 @@ class Main(QMainWindow):
             self.studio_from = getattr(self, "_studio_from_next", None); self._studio_from_next = None
         self._studio_rebuild = False
         split = QSplitter(); left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0)
-        c, cv = card("Figure", S.SECTION_HELP["figure"]); kc = QComboBox()
+        c, cv = fold_card("Figure", S.SECTION_HELP["figure"], self.settings, "Figure"); kc = QComboBox()
         for k in kinds:
             kc.addItem(k["label"], k["key"])
         kc.setCurrentIndex(kc.findData(kind)); cv.addWidget(kc)
@@ -1296,7 +1317,7 @@ class Main(QMainWindow):
         groups = list(dict.fromkeys(f["group"] for f in S.STYLE_FIELDS))
         self.style_forms = []; self.style_cards = []; scols = 2 if self.fontMetrics().averageCharWidth() < 9 else 1   # one column with large text, so the preview stays big
         for g in groups:
-            c, cv = card(g, S.SECTION_HELP.get(g))
+            c, cv = fold_card(g, S.SECTION_HELP.get(g), self.settings, g, default=False)
             f = Form([x for x in S.STYLE_FIELDS if x["group"] == g], self.style, ncols=scols); f.changed.connect(self._studio_changed); self.style_forms.append(f); cv.addWidget(f)
             self.style_cards.append((c, f))
             if g == "Colors":

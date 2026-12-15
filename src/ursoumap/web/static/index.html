@@ -502,7 +502,7 @@ function renderStudio(m){
   const groups=[...new Set(ST.style_fields.map(f=>f.group))];
   m.innerHTML=`<div class="studio"><div class="ctl">
    <details class="grp" open><summary>Figure</summary><div>${hlp('figure')}<label class="f">Plot type<select id="pk">${kinds.map(k=>`<option value="${k.key}" ${k.key===PLOT.kind?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><div id="pargs" class="fgrid" style="grid-template-columns:1fr;margin-top:8px"></div></div></details>
-   ${groups.map(g=>`<details class="grp" data-grp="${g}" ${g==='Output'||g==='Points'?'open':''}><summary>${g}</summary><div>${hlp(g)}<div class="fgrid">${ST.style_fields.filter(f=>f.group===g&&f.type!=='colormap').map(f=>fieldHTML('st',f,STYLE[f.key])).join('')}</div>${g==='Colors'?'<div id="grpColors"></div>':''}</div></details>`).join('')}
+   ${groups.map(g=>`<details class="grp" data-grp="${g}" ${grpOpen(g)?'open':''}><summary>${g}</summary><div>${hlp(g)}<div class="fgrid">${ST.style_fields.filter(f=>f.group===g&&f.type!=='colormap').map(f=>fieldHTML('st',f,STYLE[f.key])).join('')}</div>${g==='Colors'?'<div id="grpColors"></div>':''}</div></details>`).join('')}
    <div class="row"><button class="btn sm" id="stDefault" title="Use these settings for every new figure in this project">Save as project style</button><button class="btn sm" id="stReset">Reset style</button></div>
   </div><div><div class="row" style="margin-bottom:10px;gap:8px">
      <button class="btn sm" id="stUndo" title="Undo the last change (Cmd/Ctrl+Z)">↶ Undo</button><button class="btn sm" id="stRedo" title="Redo (Cmd/Ctrl+Shift+Z)">↷ Redo</button>
@@ -548,6 +548,8 @@ function argForm(){const k=ST.plot_kinds.find(x=>x.key===PLOT.kind);const a=PLOT
   const draw=debounce(()=>{read();drawPlot();groupColors()},400);
   $$('[data-arg]').forEach(el=>{el.addEventListener('change',draw);if(el.dataset.arg==='genes')el.addEventListener('input',debounce(async()=>{const q=el.value.split(/[\s,;]+/).pop();if(q.length<2)return;const g=await jget('/api/genes?q='+encodeURIComponent(q));$('#geneList').innerHTML=g.map(x=>`<option>${esc(x)}</option>`).join('')},250))});
   groupColors()}
+function grpOpen(g){const v=localStorage.getItem('um_grp_'+g);return v==='1'}   // remembered per section
+document.addEventListener('toggle',e=>{const d=e.target;if(d.matches&&d.matches('details.grp[data-grp]'))localStorage.setItem('um_grp_'+d.dataset.grp,d.open?'1':'0')},true);
 function styleScope(){const use=new Set((ST.style_for||{})[PLOT.kind]||ST.style_fields.map(f=>f.key));   // only the options this figure uses
   ST.style_fields.forEach(f=>{const el=$('#f_st_'+f.key);const fld=el&&el.closest('.fld');if(fld)fld.classList.toggle('hide',!use.has(f.key))});
   $$('details.grp[data-grp]').forEach(d=>{const g=d.dataset.grp;d.classList.toggle('hide',!ST.style_fields.some(f=>f.group===g&&use.has(f.key)))});
