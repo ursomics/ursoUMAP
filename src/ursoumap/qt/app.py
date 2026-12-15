@@ -4,6 +4,7 @@ Run:  um desktop      (needs:  pip install PySide6)
 Uses the ursoUMAP engine directly (no web server). Forms are built from schema.py, like the web UI.
 """
 from __future__ import annotations
+from html import escape as html_escape
 import copy, json, sys, threading, time, warnings
 from pathlib import Path
 
@@ -460,7 +461,7 @@ class Main(QMainWindow):
         tl = QLabel("PACKAGES IN THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:700;letter-spacing:1px"); scaled(tl, 0.8); sv.addWidget(tl)
         tn = QLabel("Add-on software ursoUMAP uses. Green = installed and ready. Red = not installed; you only need it for the option it belongs to. Hover a name to see which step uses it."); tn.setWordWrap(True); tn.setStyleSheet("color:gray"); scaled(tn, 0.78); sv.addWidget(tn)
         self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(0); sv.addLayout(self.tool_box)
-        cp = QLabel("© 2026 Ursus (@ursomics)"); cp.setStyleSheet("color:gray"); scaled(cp, 0.85); sv.addSpacing(4); sv.addWidget(cp)
+        cp = QLabel("© 2026 J. Ursus (@ursomics)"); cp.setStyleSheet("color:gray"); scaled(cp, 0.85); sv.addSpacing(4); sv.addWidget(cp)
         ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
         ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); self.side_scroll = ssc; ssc.setMinimumWidth(220)
         self.stack = QStackedWidget(); self.stack.installEventFilter(self)
@@ -585,7 +586,7 @@ class Main(QMainWindow):
 
     def about(self):
         QMessageBox.about(self, "ursoUMAP", f"<b>ursoUMAP {__version__}</b><br>QC, integration, clustering, markers, figures and PPTX reports "
-                                            "from Scanpy .h5ad or Seurat .rds.<br><br>© 2026 Ursus (@ursomics). MIT licence.")
+                                            "from Scanpy .h5ad or Seurat .rds.<br><br>© 2026 J. Ursus (@ursomics). MIT licence.")
 
     def open_web(self):
         import subprocess
@@ -629,7 +630,10 @@ class Main(QMainWindow):
             l = QLabel(f"<span style='color:{'#3fb950' if v else '#f0716b'}'>●</span>&nbsp; "
                        + (f"<b>{k}</b>" if v else f"<span style='color:gray'>{k}</span>"))
             na = info.get("unavailable", {}).get(k)
-            l.setToolTip(desc[k] + (f"\n\n{na}" if na and not v else "")); scaled(l, 0.9); h.addWidget(l, 1)
+            tip = desc[k] + (f"\n\n{na}" if na and not v else "")
+            # rich text so Qt wraps it in a box (plain one-line tooltips ran off the window edge)
+            l.setToolTip("<p style='white-space:normal;max-width:320px'>" + html_escape(tip).replace("\n", "<br>") + "</p>")
+            scaled(l, 0.9); h.addWidget(l, 1)
             if not v and na:
                 n_ = QLabel("n/a"); n_.setToolTip(na); n_.setStyleSheet("color:gray"); scaled(n_, 0.8); h.addWidget(n_)
             elif not v and info["available"]:

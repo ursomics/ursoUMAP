@@ -50,7 +50,7 @@ um tools                                 # shows which optional tools (scVI, R, 
 | `environment.yml` | Python 3.12, Scanpy, Harmony, scIB metrics, plots, PPTX, web UI, desktop app (PySide6). | Laptops |
 | `environment-full.yml` | All of the above plus scVI and R with Seurat 5, scDblFinder, SoupX, decontX and harmony. | Workstations / servers, or for the Seurat path |
 
-Missing tools can also be installed from the app (**Packages in this machine** list in the sidebar). The R path uses the `Rscript` on your PATH, or the one in `URSO_RSCRIPT`.
+Missing tools can also be installed from the app (**Packages in this machine** list in the sidebar). On Apple Silicon Macs, decontX has no ready-made package, so Install builds it from source with a small fix for newer R libraries (a few minutes). The R path uses the `Rscript` on your PATH, or the one in `URSO_RSCRIPT`.
 
 ## Use it
 
@@ -113,4 +113,4 @@ pip install -e ".[dev]" && pytest -q
 
 Project layout: `src/ursoumap/` (`schema.py` = every step's settings, `steps/` analysis, `plots/`, `report/`, `qt/` desktop app, `web/` web UI, `R/urso.R` Seurat bridge), `tests/`, `docs/`.
 
-© 2026 Ursus (@ursomics) · MIT licence
+© 2026 J. Ursus (@ursomics) · MIT licence

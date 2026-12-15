@@ -1,6 +1,6 @@
 """Which optional packages are installed (Python and R), and one-click installs through conda/mamba (same approach as ursoDATA)."""
 from __future__ import annotations
-import importlib.util, os, platform, shlex, shutil, subprocess, sys, threading, time
+import importlib.util, os, platform, shlex, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
@@ -115,11 +115,30 @@ def conda_exe() -> Optional[str]:
     return None
 
 
-# Tools with no ready-made conda package on this platform: no Install button, and this reason instead.
-UNAVAILABLE = {
-    "decontX": "Can't be installed on Apple Silicon Macs yet: Bioconda has no ready-made package for it, and building it from source "
-               "fails with the current R libraries (RcppEigen). Use SoupX or CellBender instead.",
-} if (sys.platform == "darwin" and platform.machine() == "arm64") else {}
+# Tools with no ready-made conda package on this platform. decontX lives in Bioconductor's celda, which has no
+# Apple Silicon build on Bioconda, and its C++ code still uses Eigen's MappedSparseMatrix, which newer RcppEigen
+# removed. On those Macs, Install downloads celda's source, swaps in the current name (Map<SparseMatrix>) and builds it.
+UNAVAILABLE = {}
+SOURCE_BUILD = {"decontX"} if (sys.platform == "darwin" and platform.machine() == "arm64") else set()
+_CELDA_R = r"""
+options(repos = BiocManager::repositories())
+td <- tempfile("celda_"); dir.create(td)
+f <- download.packages("celda", td, type = "source")[1, 2]
+untar(f, exdir = td); src <- file.path(td, "celda")
+for (cpp in list.files(file.path(src, "src"), "[.]cpp$", full.names = TRUE)) {
+  x <- readLines(cpp)
+  x <- gsub("Eigen::MappedSparseMatrix<double>", "Eigen::Map<Eigen::SparseMatrix<double> >", x, fixed = TRUE)
+  x <- gsub("MappedSparseMatrix<double>", "Map<SparseMatrix<double> >", x, fixed = TRUE)
+  writeLines(x, cpp)
+}
+d <- read.dcf(file.path(src, "DESCRIPTION"), c("Depends", "Imports", "LinkingTo"))
+deps <- unique(trimws(sub("[(].*", "", unlist(strsplit(d[!is.na(d)], ",")))))
+deps <- setdiff(deps[deps != ""], c("R", rownames(installed.packages())))
+if (length(deps)) BiocManager::install(deps, ask = FALSE, update = FALSE)
+install.packages(src, repos = NULL, type = "source")
+if (!requireNamespace("celda", quietly = TRUE)) stop("celda did not install")
+cat("celda", as.character(packageVersion("celda")), "built from source\n")
+"""
 
 
 def install_info() -> dict:
@@ -141,7 +160,21 @@ def install(names: Sequence[str], log: Optional[Logger] = None):
     pkgs = list(dict.fromkeys(p for n in names for p in TOOLS[n][3]))
     with _INSTALL_LOCK:
         log(f"Installing {', '.join(names)} (this can take several minutes)")
+        build = [n for n in names if n in SOURCE_BUILD]
+        if build:   # conda part: R, compilers' runtime and BiocManager; the package itself is built below
+            pkgs = [p for p in pkgs if not p.startswith("bioconductor-celda")] + ["r-biocmanager"]
         run([info["conda"], "install", "-y", "-p", info["prefix"], "-c", "conda-forge", "-c", "bioconda", *pkgs], log=log)
+        for n in build:
+            log(f"Building {n} from source (no ready-made package for this Mac; takes a few minutes)")
+            rs = find_rscript()
+            if not rs:
+                raise RuntimeError("R (Rscript) was not found; install R first.")
+            with tempfile.NamedTemporaryFile("w", suffix=".R", delete=False) as fh:
+                fh.write(_CELDA_R)
+            try:
+                run([rs, fh.name], log=log)
+            finally:
+                os.unlink(fh.name)
         r_packages(refresh=True)
         log("Done.")
 
