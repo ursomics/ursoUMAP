@@ -223,7 +223,7 @@ STYLE_FIELDS = [
     F(key="edge", label="Point edges", type="bool", default=False, group="Points"),
     F(key="edge_color", label="Edge color", type="color", default="#000000", group="Points"),
     F(key="edge_width", label="Edge width", type="float", default=0.2, min=0, max=5, step=0.05, group="Points", help="Line width around each point, in points (0–5). Only used when Point edges is on."),
-    F(key="outline", label="Outline around all cells", type="bool", default=False, group="Points", help="Black and white ring around the cloud of points (Scanpy add_outline)."),
+    F(key="outline", label="Outline around all cells", type="bool", default=True, group="Points", help="Thin black line that traces the shape of the whole cloud of points."),
     F(key="outline_color", label="Outline color", type="color", default="#000000", group="Points"),
     F(key="palette", label="Palette", type="choice", default="scanpy",
       choices=ch(("scanpy", "Scanpy default"), ("tab20", "tab20"), ("okabe", "Okabe-Ito (colorblind-safe)"), ("set1", "Set1"), ("set2", "Set2"),
@@ -237,7 +237,7 @@ STYLE_FIELDS = [
     F(key="na_color", label="Missing / background color", type="color", default="#d9d9d9", group="Colors"),
     F(key="axes", label="Axes", type="choice", default="arrows",
       choices=ch(("arrows", "Small corner arrows (UMAP1 → / UMAP2 ↑)"), ("full", "Full axes with ticks"), ("frame", "Frame only"), ("none", "None")), group="Axes"),
-    F(key="arrow_len", label="Arrow length (fraction of plot)", type="float", default=0.18, min=0.05, max=0.5, step=0.01, group="Axes", help="0.05–0.5 of the plot width: 0.18 = arrows 18% as long as the plot."),
+    F(key="arrow_len", label="Arrow length (fraction of plot)", type="float", default=0.12, min=0.05, max=0.5, step=0.01, group="Axes", help="0.05–0.5 of the plot width: 0.18 = arrows 18% as long as the plot."),
     F(key="show_title", label="Show title", type="bool", default=True, group="Axes"),
     F(key="title", label="Title text", type="text", default="", group="Axes", help="Empty = automatic."),
     F(key="show_xlabel", label="Show X-axis label", type="bool", default=True, group="Axes"),
@@ -246,11 +246,18 @@ STYLE_FIELDS = [
     F(key="ylabel", label="Y-axis label text", type="text", default="", group="Axes", help="Empty = automatic."),
     F(key="show_xticks", label="Show X tick labels", type="bool", default=True, group="Axes"),
     F(key="show_yticks", label="Show Y tick labels", type="bool", default=True, group="Axes"),
-    F(key="legend", label="Legend", type="choice", default="right", choices=ch(("right", "Right"), ("on data", "On the clusters"), ("both", "Both"), ("none", "None")), group="Labels"),
+    F(key="legend", label="Legend", type="choice", default="on data", choices=ch(("right", "Right"), ("on data", "On the clusters"), ("both", "Both"), ("none", "None")), group="Labels"),
     F(key="legend_size", label="Legend / label font size", type="float", default=9, min=4, max=40, step=1, group="Labels", help="Points, 4–40."),
     F(key="label_outline", label="White outline on labels", type="bool", default=True, group="Labels"),
     F(key="legend_cols", label="Legend columns", type="int", default=0, min=0, max=10, group="Labels", help="0–10. 0 = automatic (more columns for many groups)."),
     F(key="show_counts", label="Show cell counts in legend", type="bool", default=False, group="Labels"),
+    F(key="repel", label="Move labels apart (with leader lines)", type="bool", default=True, group="Labels",
+      help="Labels on the clusters are pushed off each other and off dense cells; a gray line points back to the group."),
+    F(key="label_bold", label="Bold labels", type="bool", default=False, group="Labels"),
+    F(key="label_min_cells", label="Label groups with at least n cells", type="int", default=10, min=0, max=100000, group="Labels",
+      help="Smaller groups get no label on the plot (they stay in the legend)."),
+    F(key="show_total", label="Show total cell count", type="bool", default=True, group="Labels",
+      help="Writes e.g. '2,424 cells' at the bottom right of the plot."),
 ]
 STYLE_DEFAULTS = {f["key"]: copy.deepcopy(f["default"]) for f in STYLE_FIELDS}
 
@@ -399,10 +406,10 @@ _PTS = {"point_size", "alpha", "order", "edge", "edge_color", "edge_width", "out
 _CAT = {"palette", "colors", "na_color"}
 _NUM = {"cmap", "vmax", "vmin"}
 _EMB_AXES = {"axes", "arrow_len"} | _XY | _TK
-_LEG = {"legend", "legend_size", "legend_cols", "show_counts", "label_outline"}
+_LEG = {"legend", "legend_size", "legend_cols", "show_counts", "label_outline", "repel", "label_bold", "label_min_cells"}
 STYLE_FOR = {
-    "embedding": _OUT | _PTS | _CAT | _NUM | _EMB_AXES | _LEG,
-    "feature": _OUT | _PTS | _NUM | _EMB_AXES | {"legend", "legend_size"},
+    "embedding": _OUT | _PTS | _CAT | _NUM | _EMB_AXES | _LEG | {"show_total"},
+    "feature": _OUT | _PTS | _NUM | _EMB_AXES | {"legend", "legend_size", "show_total"},
     "cellcycle": _OUT | _PTS | _EMB_AXES | {"legend", "legend_size"},
     "integration": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | _LEG,
     "umap_grid": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | {"legend_size", "label_outline"},

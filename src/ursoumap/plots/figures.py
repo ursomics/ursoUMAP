@@ -29,7 +29,8 @@ def _basis_label(b):
 
 
 def _auto_size(n):
-    return float(np.clip(120000 / max(n, 1), 0.3, 60))
+    """Small dots for big atlases, bigger for small ones (area in points²)."""
+    return float(np.clip(20000 / max(n, 1), 0.3, 4))
 
 
 def gene_values(adata, gene, layer=None):
@@ -66,6 +67,8 @@ def _axes_style(ax, style, basis, dims=(0, 1)):
     xl, yl = style.get("xlabel") or f"{lab}{dims[0] + 1}", style.get("ylabel") or f"{lab}{dims[1] + 1}"
     sx, sy = style.get("show_xlabel", True), style.get("show_ylabel", True)
     ax.set_aspect("auto")
+    if mode in ("arrows", "none"):
+        ax.set_aspect("equal", adjustable="datalim")
     if mode == "full":
         ax.spines["top"].set_visible(False); ax.spines["right"].set_visible(False)
         ax.set_xlabel(xl if sx else ""); ax.set_ylabel(yl if sy else "")
@@ -79,14 +82,15 @@ def _axes_style(ax, style, basis, dims=(0, 1)):
     for s_ in ax.spines.values():
         s_.set_visible(False)
     if mode == "arrows":
-        L = float(style.get("arrow_len", 0.18)); fs = float(style.get("font_size", 10)) * 0.85
-        kw = dict(xycoords="axes fraction", textcoords="axes fraction", arrowprops=dict(arrowstyle="-|>", lw=1.1, color="black", shrinkA=0, shrinkB=0,
-                                                                                       mutation_scale=9))
-        ax.annotate("", xy=(L, 0), xytext=(0, 0), **kw); ax.annotate("", xy=(0, L), xytext=(0, 0), **kw)
+        L = float(style.get("arrow_len", 0.12)); fs = float(style.get("font_size", 10))
+        o = 0.02   # L-shaped key in the bottom-left corner
+        kw = dict(xycoords="axes fraction", textcoords="axes fraction", arrowprops=dict(arrowstyle="-|>", lw=1.2, color="black", shrinkA=0, shrinkB=0,
+                                                                                       mutation_scale=10))
+        ax.annotate("", xy=(o + L, o), xytext=(o, o), **kw); ax.annotate("", xy=(o, o + L), xytext=(o, o), **kw)
         if sx:
-            ax.text(L / 2, -0.015, xl, transform=ax.transAxes, ha="center", va="top", fontsize=fs)
+            ax.text(o + 0.01, o - 0.025, xl, transform=ax.transAxes, ha="left", va="top", fontsize=fs)
         if sy:
-            ax.text(-0.015, L / 2, yl, transform=ax.transAxes, ha="right", va="center", rotation=90, fontsize=fs)
+            ax.text(o - 0.025, o + 0.01, yl, transform=ax.transAxes, ha="right", va="bottom", rotation=90, fontsize=fs)
 
 
 def _scatter(ax, xy, c, style, size, order=None, cmap=None, vmin=None, vmax=None, rasterized=True, **kw):
@@ -95,9 +99,10 @@ def _scatter(ax, xy, c, style, size, order=None, cmap=None, vmin=None, vmax=None
     a = float(style.get("alpha", 1.0))
     edge = dict(edgecolors=style.get("edge_color", "#000000"), linewidths=float(style.get("edge_width", 0.2))) if style.get("edge") else dict(linewidths=0, edgecolors="none")
     if style.get("outline"):
-        oc = style.get("outline_color", "#000000")
-        ax.scatter(xy[:, 0], xy[:, 1], s=size * 3.2, c=oc, linewidths=0, rasterized=rasterized, zorder=0)
-        ax.scatter(xy[:, 0], xy[:, 1], s=size * 1.9, c="white", linewidths=0, rasterized=rasterized, zorder=0)
+        # every cell as a big black dot, then a slightly smaller white dot: only the outer rim stays, tracing the whole cloud
+        oc = style.get("outline_color", "#000000"); r = np.sqrt(size)
+        ax.scatter(xy[:, 0], xy[:, 1], s=(r + 1.3) ** 2, c=oc, linewidths=0, rasterized=rasterized, zorder=0)
+        ax.scatter(xy[:, 0], xy[:, 1], s=(r + 0.8) ** 2, c="white", linewidths=0, rasterized=rasterized, zorder=0)
     return ax.scatter(xy[:, 0], xy[:, 1], s=size, c=c, alpha=a, cmap=cmap, vmin=vmin, vmax=vmax, rasterized=rasterized, plotnonfinite=True, **edge, **kw)
 
 
@@ -118,19 +123,36 @@ def _legend(ax, fig, cats, colors, style, counts=None):
 
 
 def _labels_on_data(ax, xy, s, cats, style):
+    """One label per group at the median of its cells; optionally pushed apart with gray leader lines (adjustText)."""
     if style.get("legend", "right") not in ("on data", "both"):
         return
-    fx = [pe.withStroke(linewidth=2.5, foreground="white")] if style.get("label_outline", True) else None
+    fx = [pe.withStroke(linewidth=3, foreground="white")] if style.get("label_outline", True) else None
+    mn = int(style.get("label_min_cells", 10) or 0)
+    texts = []
     for c in cats:
         m = (s == c)
-        if m.sum() == 0:
+        if m.sum() == 0 or m.sum() < mn:
             continue
         x, y = np.median(xy[m, 0]), np.median(xy[m, 1])
-        ax.text(x, y, c, ha="center", va="center", fontsize=float(style.get("legend_size", 9)), fontweight="bold", path_effects=fx, zorder=5)
+        texts.append(ax.text(x, y, c, ha="center", va="center", fontsize=float(style.get("legend_size", 9)),
+                             fontweight="bold" if style.get("label_bold") else "normal", path_effects=fx, zorder=5))
+    if style.get("repel", True) and len(texts) > 1:
+        try:
+            from adjustText import adjust_text
+        except ImportError:
+            return
+        sub = np.random.default_rng(0).choice(len(xy), min(len(xy), 800), replace=False)
+        adjust_text(texts, x=xy[sub, 0], y=xy[sub, 1], ax=ax, expand=(1.2, 1.5), force_text=(0.6, 1.0), force_static=(0.2, 0.4),
+                    iter_lim=1000, arrowprops=dict(arrowstyle="-", lw=0.6, color="#555555"))
+
+
+def _total(ax, n, style):
+    if style.get("show_total", True):
+        ax.text(1.0, -0.005, f"{n:,} cells", transform=ax.transAxes, ha="right", va="top", fontsize=float(style.get("font_size", 10)) * 0.9)
 
 
 # ======================================================================================== embedding / feature
-def embedding(p, args, style, ax=None, fig=None, adata=None, basis=None, color=None, title=None, legend=True):
+def embedding(p, args, style, ax=None, fig=None, adata=None, basis=None, color=None, title=None, legend=True, total=None):
     adata = adata if adata is not None else p.adata
     basis = basis or args.get("basis") or ("X_umap" if "X_umap" in adata.obsm else "X_pca")
     color = color if color is not None else args.get("color") or ("leiden" if "leiden" in adata.obs else None)
@@ -138,6 +160,7 @@ def embedding(p, args, style, ax=None, fig=None, adata=None, basis=None, color=N
         raise KeyError(f"No '{basis}' embedding yet. Run PCA & UMAP first.")
     dims = args.get("dims") or (0, 1)
     xy = np.asarray(adata.obsm[basis])[:, list(dims)]
+    standalone = fig is None
     if fig is None:
         fig, axs = ST.new_fig(style); ax = axs[0, 0]
     size = float(style.get("point_size") or 0) or _auto_size(adata.n_obs)
@@ -175,6 +198,8 @@ def embedding(p, args, style, ax=None, fig=None, adata=None, basis=None, color=N
                 cb = fig.colorbar(sc_, ax=ax, fraction=0.04, pad=0.02, aspect=25); cb.outline.set_visible(False)
                 cb.ax.tick_params(labelsize=float(style.get("legend_size", 9)))
     _axes_style(ax, style, basis, dims)
+    if total if total is not None else standalone:   # "N cells" only on single-panel figures
+        _total(ax, adata.n_obs, style)
     _title(ax, style, title if title is not None else (color or _basis_label(basis)))
     return fig
 
@@ -208,7 +233,7 @@ def feature(p, args, style):
     fig, axs = ST.new_fig(style, w=style["width"] * nc * (0.8 if n > 1 else 1), h=style["height"] * nr * (0.8 if n > 1 else 1), nrows=nr, ncols=nc)
     for k, g in enumerate(genes):
         ax = axs[k // nc, k % nc]
-        embedding(p, dict(basis=basis), dict(style, title=style.get("title") if n == 1 else ""), ax=ax, fig=fig, color=g, title=g)
+        embedding(p, dict(basis=basis), dict(style, title=style.get("title") if n == 1 else ""), ax=ax, fig=fig, color=g, title=g, total=(n == 1))
     for k in range(n, nr * nc):
         axs[k // nc, k % nc].set_axis_off()
     fig.tight_layout()

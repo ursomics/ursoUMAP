@@ -27,5 +27,6 @@ dependencies:
   - pip
   - pip:
       - scib-metrics>=0.5
+      - adjustText           # label placement on UMAPs
       - harmonypy            # pip: not on conda-forge
       - -e .

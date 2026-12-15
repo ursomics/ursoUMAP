@@ -1485,7 +1485,7 @@ class Main(QMainWindow):
         src = getattr(self, "studio_from", None)
         titles = {pg["key"]: pg["title"] for pg in PAGES}
         if src and src != "plots" and src in titles:
-            bk = QPushButton(f"← Back to {titles[src]}"); bk.setToolTip("Go back to the step you came from (unsaved changes are kept here until you leave)"); bk.clicked.connect(lambda: self.go(src)); hb.addWidget(bk)
+            bk = QPushButton(f"← Back to {titles[src]}".replace("&", "&&")); bk.setToolTip("Go back to the step you came from (unsaved changes are kept here until you leave)"); bk.clicked.connect(lambda: self.go(src)); hb.addWidget(bk)
         hb.addStretch(1); rv.addLayout(hb)
         if not hasattr(self, "_undo_keys"):   # Cmd/Ctrl+Z in Plot studio (a focused text box keeps its own undo)
             from PySide6.QtGui import QShortcut
