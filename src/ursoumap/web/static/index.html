@@ -138,6 +138,7 @@ table.t td.num{text-align:right;font-variant-numeric:tabular-nums}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 16px}
 .fgrid .full{grid-column:1/-1}
 .fld label.f{margin:0}.fld .h{color:var(--mute);font-size:calc(12px * var(--k));margin-top:3px}
+#pnLay .chk{display:flex;flex-direction:row;align-items:center;gap:8px;margin-top:18px}
 .fld .chk{display:flex;align-items:center;gap:10px;font-weight:600;font-size:calc(13px * var(--k));margin-top:14px}
 .multi{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:6px;margin-top:6px}.multi label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-weight:400;font-size:calc(12.5px * var(--k));cursor:pointer;background:var(--bg)}
 .mhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.msel{display:inline-flex;gap:6px}.msel .btn.sm{padding:2px 10px;min-height:0;font-size:calc(12px * var(--k));font-weight:400}
@@ -619,6 +620,9 @@ document.addEventListener('keydown',e=>{if(CUR!=='plots'||!(e.metaKey||e.ctrlKey
 function argForm(){const k=ST.plot_kinds.find(x=>x.key===PLOT.kind);const a=PLOT.args;let h='';const sk=PJ.params.data.sample_key;
   for(const n of k.needs){
     if(n==='basis')h+=`<label class="f">${ARG_FIELDS.basis}<select data-arg="basis">${(PJ.bases||[]).map(b=>`<option ${b===(a.basis||'X_umap')?'selected':''}>${b}</option>`).join('')}</select></label>`;
+    if(n==='color'&&PLOT.kind==='embedding'){   // pick any clustering resolution of the sweep (sets "Color by")
+      const rs=(PJ.obs||[]).filter(c=>/^(leiden|louvain)_r[0-9.]+$/.test(c.name)),ck=CK(),cur=a.color??ck;
+      if(rs.length)h+=`<label class="f">Clustering resolution<select id="resSel"><option value="">(other column)</option>${[...(PJ.obs||[]).filter(c=>c.name===ck),...rs].map(c=>`<option value="${esc(c.name)}" ${c.name===cur?'selected':''}>${c.name===ck?'Final clustering · '+esc(c.name):esc(c.name.replace(/_r/,' r='))} · ${c.n} clusters</option>`).join('')}</select></label>`}
     if(n==='color')h+=`<label class="f">${ARG_FIELDS.color}<input type="text" data-arg="color" list="obsList" value="${esc(a.color??(PLOT.kind==='integration'?sk||'':CK()))}"></label>
       <label class="f">${ARG_FIELDS.groups}<input type="text" data-arg="groups" value="${esc((a.groups||[]).join(','))}"></label>`;
     if(n==='genes'||n==='genes_or_top')h+=`<label class="f">${ARG_FIELDS[n]}<input type="text" data-arg="genes" list="geneList" value="${esc((a.genes||[]).join(', '))}" placeholder="e.g. CD3D, MS4A1, LYZ"></label>`;
@@ -634,6 +638,8 @@ function argForm(){const k=ST.plot_kinds.find(x=>x.key===PLOT.kind);const a=PLOT
   $('#pargs').innerHTML=h||'<p class="hint">No options for this plot.</p>';styleScope();
   const read=()=>{const o={};$$('[data-arg]').forEach(el=>{let v=el.value;const k=el.dataset.arg;if(k==='genes'||k==='groups')v=v.split(/[\s,;]+/).filter(Boolean);else if(k==='n_genes')v=parseInt(v||0);if(!(Array.isArray(v)&&!v.length)&&v!=='')o[k]=v});PLOT.args=o};read();
   const draw=debounce(()=>{read();drawPlot();groupColors()},400);
+  if($('#resSel')){$('#resSel').onchange=e=>{if(!e.target.value)return;const c=$('[data-arg=color]');c.value=e.target.value;c.dispatchEvent(new Event('change'))};
+    $('[data-arg=color]').addEventListener('change',e=>{const o=[...$('#resSel').options].find(x=>x.value===e.target.value);$('#resSel').value=o?o.value:''})}
   $$('[data-arg]').forEach(el=>{el.addEventListener('change',draw);if(el.dataset.arg==='genes')el.addEventListener('input',debounce(async()=>{const q=el.value.split(/[\s,;]+/).pop();if(q.length<2)return;const g=await jget('/api/genes?q='+encodeURIComponent(q));$('#geneList').innerHTML=g.map(x=>`<option>${esc(x)}</option>`).join('')},250))});
   groupColors()}
 // the mouse wheel over a number box scrolls the page and never changes the value (arrows and typing still work)
@@ -726,16 +732,56 @@ function panelsCard(){const figs=(PJ.figures||[]).filter(f=>f.kind!=='composite'
    <div class="fgrid" style="margin-top:10px"><label class="f">Figure number<input type="number" id="pn_num" value="${next}" min="1"></label><label class="f">Panels per row<select id="pn_cols"><option value="">automatic</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
    <label class="f" style="grid-column:span 2">Title<input type="text" id="pn_title" placeholder="automatic, from what the panels show"></label>
    <label class="f" style="grid-column:1/-1">Legend<textarea id="pn_leg" rows="2" placeholder="automatic: (A) … (B) … from each panel's settings and results"></textarea></label></div>
-   <div class="runbar"><button class="btn pri" id="pnGo">Make figure</button><button class="btn" id="pnClear">Clear the panels</button>${comps.length?`<button class="btn" id="pnPdf">All figures as one PDF (one per page)</button>`:''}<span id="pnOut" class="out">${PJ.figures_pdf?`<a href="/api/file?path=${encodeURIComponent('figures/Figures.pdf')}">Figures.pdf</a>`:''}</span></div>
-   ${comps.map(f=>`<div class="comp"><b>${esc(f.title)}</b> <span class="hint">panels ${(f.panels||[]).map((x,i)=>String.fromCharCode(65+i)).join(', ')} · <a href="/api/figure/${encodeURIComponent(f.id)}/png">PNG</a> · <a href="/api/figure/${encodeURIComponent(f.id)}/pdf?dl=1">PDF</a> · <a href="#" data-redo="${esc(f.id)}">use these panels again</a></span><p class="hint" style="margin:4px 0 0">${esc(f.caption)}</p></div>`).join('')}</div>`}
+   ${layoutForm()}
+   <details class="adv" style="margin-top:8px"><summary>Summary, key findings and results (automatic, or type your own)</summary>
+   <p class="hint">Written from this project's numbers and settings, results only (no cell-type calls). They go into the PowerPoint speaker notes and, in Word, under the figure legend. Leave empty for the automatic text; you can also edit them after the figure is made.</p>
+   <div class="fgrid"><label class="f" style="grid-column:1/-1">Summary<textarea id="pn_sum" rows="2" placeholder="automatic"></textarea></label>
+   <label class="f" style="grid-column:1/-1">Key findings (one per line)<textarea id="pn_key" rows="3" placeholder="automatic"></textarea></label>
+   <label class="f" style="grid-column:1/-1">Results<textarea id="pn_res" rows="4" placeholder="automatic: a manuscript-style Results paragraph"></textarea></label></div></details>
+   <div class="runbar"><button class="btn pri" id="pnGo">Make figure</button><button class="btn" id="pnClear">Clear the panels</button>${comps.length?`<button class="btn" id="pnPdf">All figures as one PDF (one per page)</button><button class="btn" id="pnDocx" title="Manuscript style: each figure on its own page with its title, legend, summary, key findings and results">All figures as one Word file (.docx)</button>`:''}<span id="pnOut" class="out">${PJ.figures_pdf?`<a href="/api/file?path=${encodeURIComponent('figures/Figures.pdf')}">Figures.pdf</a>`:''}</span></div>
+   ${comps.map(f=>`<div class="comp"><b>${esc(f.title)}</b> <span class="hint">panels ${(f.panels||[]).map((x,i)=>String.fromCharCode(65+i)).join(', ')} · <a href="/api/figure/${encodeURIComponent(f.id)}/png">PNG</a> · <a href="/api/figure/${encodeURIComponent(f.id)}/pdf?dl=1">PDF</a> · <a href="#" data-redo="${esc(f.id)}">use these panels again</a></span>${f.size_mm?` · ${f.size_mm[0]} × ${f.size_mm[1]} mm`:''}</span><p class="hint" style="margin:4px 0 0">${esc(f.caption)}</p>
+     <details class="adv"><summary>Summary, key findings and results</summary><div class="fgrid" data-wu="${esc(f.id)}">
+     <label class="f" style="grid-column:1/-1">Legend<textarea data-k="caption" rows="3">${esc(f.caption||'')}</textarea></label>
+     <label class="f" style="grid-column:1/-1">Summary<textarea data-k="summary" rows="2">${esc(f.summary||'')}</textarea></label>
+     <label class="f" style="grid-column:1/-1">Key findings (one per line)<textarea data-k="key_findings" rows="3">${esc((f.key_findings||[]).join('\n'))}</textarea></label>
+     <label class="f" style="grid-column:1/-1">Results<textarea data-k="results" rows="5">${esc(f.results||'')}</textarea></label>
+     <div><button class="btn sm" data-wusave="${esc(f.id)}">Save text</button></div></div></details></div>`).join('')}</div>`}
+const LAYOUT_DEF={width_mm:180,rows:'',text_pt:7,gap_mm:3,redraw:true,same_text:false,label_font:'Arial',label_size:10,label_weight:'bold',label_color:'#000000',label_case:'upper',label_pos:'outside',label_dx:0,label_dy:0};
+function layoutGet(){try{return Object.assign({},LAYOUT_DEF,JSON.parse(localStorage.getItem('um-layout')||'{}'))}catch(e){return {...LAYOUT_DEF}}}
+function layoutForm(){const o=layoutGet(),opt=(v,l,c)=>`<option value="${v}" ${String(c)===String(v)?'selected':''}>${l}</option>`;
+  return `<details class="adv" style="margin-top:8px" open><summary>Layout and panel letters</summary>
+   <p class="hint">Panels in a row get the same height (each keeps its shape), white margins are trimmed and the figure is made at one final width, so it is ready for a journal. Each panel is drawn again at its final size, so its text prints at about the size below (a busy plot never gets squeezed so far that its own labels overlap).</p>
+   <div class="fgrid" id="pnLay">
+   <label class="f">Final width<select data-l="width_mm">${opt(89,'89 mm · one column',o.width_mm)}${opt(120,'120 mm · 1.5 columns',o.width_mm)}${opt(180,'180 mm · two columns',o.width_mm)}${[89,120,180].includes(+o.width_mm)?'':opt(o.width_mm,o.width_mm+' mm',o.width_mm)}</select></label>
+   <label class="f">Rows (optional)<input type="text" data-l="rows" value="${esc(o.rows)}" placeholder="automatic, or e.g. AB/CDE"></label>
+   <label class="f">Text in panels (pt)<input type="number" data-l="text_pt" value="${o.text_pt}" min="4" max="14" step="0.5"></label>
+   <label class="f">Space between panels (mm)<input type="number" data-l="gap_mm" value="${o.gap_mm}" min="0" max="20" step="0.5"></label>
+   <label class="f chk"><input type="checkbox" data-l="redraw" ${o.redraw?'checked':''}> Draw panels again at the final size</label>
+   <label class="f chk"><input type="checkbox" data-l="same_text" ${o.same_text?'checked':''}> Exactly the same text size in every panel</label>
+   <label class="f">Letters<select data-l="label_case">${opt('upper','A, B, C',o.label_case)}${opt('lower','a, b, c',o.label_case)}</select></label>
+   <label class="f">Letter font<select data-l="label_font">${['Arial','Helvetica','Calibri','Times New Roman','DejaVu Sans'].map(x=>opt(x,x,o.label_font)).join('')}</select></label>
+   <label class="f">Letter size (pt)<input type="number" data-l="label_size" value="${o.label_size}" min="5" max="36" step="0.5"></label>
+   <label class="f">Letter weight<select data-l="label_weight">${opt('bold','Bold',o.label_weight)}${opt('normal','Normal',o.label_weight)}</select></label>
+   <label class="f">Letter colour<input type="color" data-l="label_color" value="${o.label_color}"></label>
+   <label class="f">Letter position<select data-l="label_pos">${opt('outside','Above the panel (own space)',o.label_pos)}${opt('inside','On the panel corner',o.label_pos)}</select></label>
+   <label class="f">Letter offset → (mm)<input type="number" data-l="label_dx" value="${o.label_dx}" step="0.5"></label>
+   <label class="f">Letter offset ↓ (mm)<input type="number" data-l="label_dy" value="${o.label_dy}" step="0.5"></label>
+   <div><button class="btn sm" type="button" id="pnLayReset">Journal defaults</button></div></div></details>`}
+function layoutRead(){const o={};$$('#pnLay [data-l]').forEach(el=>{const k=el.dataset.l;o[k]=el.type==='checkbox'?el.checked:(typeof LAYOUT_DEF[k]==='number'?+el.value:el.value)});localStorage.setItem('um-layout',JSON.stringify(o));return o}
 function wirePanels(){
   $$('#pnlList .pnl').forEach(el=>el.onclick=e=>{e.preventDefault();const id=el.dataset.id;PANEL_SEL=PANEL_SEL.includes(id)?PANEL_SEL.filter(x=>x!==id):[...PANEL_SEL,id];
     $$('#pnlList .pnl').forEach(x=>{const i=PANEL_SEL.indexOf(x.dataset.id);x.classList.toggle('on',i>=0);x.querySelector('.pl').textContent=i>=0?String.fromCharCode(65+i):''})});
   $('#pnClear').onclick=()=>{PANEL_SEL=[];go('report')};
   $$('[data-redo]').forEach(a=>a.onclick=e=>{e.preventDefault();const f=PJ.figures.find(x=>x.id===a.dataset.redo);PANEL_SEL=[...(f.panels||[])];go('report');$('#pn_num').value=f.id.split('_')[1];$('#pn_title').value=f.short_title||''});
   $('#pnGo').onclick=async()=>{if(!PANEL_SEL.length)return toast('Click the figures to use as panels first',1);
-    try{const r=await jpost('/api/figures/compose',{ids:PANEL_SEL,number:+$('#pn_num').value||null,title:$('#pn_title').value.trim(),ncols:+$('#pn_cols').value||null,legend:$('#pn_leg').value.trim()});
+    try{const r=await jpost('/api/figures/compose',{ids:PANEL_SEL,number:+$('#pn_num').value||null,title:$('#pn_title').value.trim(),ncols:+$('#pn_cols').value||null,legend:$('#pn_leg').value.trim(),
+      layout:layoutRead(),texts:{summary:$('#pn_sum').value.trim(),key_findings:$('#pn_key').value.trim(),results:$('#pn_res').value.trim()}});
       PJ.figures=r.figures;REPORT_SEL=[...(REPORT_SEL||[]).filter(x=>x!==r.figure.id),r.figure.id];PANEL_SEL=[];toast(`${r.figure.title.split('.')[0]} saved`);go('report')}catch(e){toast(e.message,1)}};
+  $$('#pnLay [data-l]').forEach(el=>el.onchange=layoutRead);
+  $('#pnLayReset').onclick=()=>{localStorage.removeItem('um-layout');go('report')};
+  if($('#pnDocx'))$('#pnDocx').onclick=async()=>{try{const r=await jpost('/api/figures/docx',{});$('#pnOut').innerHTML=`<a href="/api/file?path=${encodeURIComponent(r.path)}">Download Figures.docx</a>`}catch(e){toast(e.message,1)}};
+  $$('[data-wusave]').forEach(b=>b.onclick=async()=>{const box=b.closest('[data-wu]'),d={id:box.dataset.wu};box.querySelectorAll('[data-k]').forEach(t=>d[t.dataset.k]=t.value);
+    try{const r=await jpost('/api/figures/texts',d);PJ.figures=r.figures;toast('Text saved')}catch(e){toast(e.message,1)}});
   if($('#pnPdf'))$('#pnPdf').onclick=async()=>{try{const r=await jpost('/api/figures/pdf',{});PJ.figures_pdf=true;$('#pnOut').innerHTML=`<a href="/api/file?path=${encodeURIComponent(r.path)}">Download Figures.pdf</a>`}catch(e){toast(e.message,1)}};
 }
 

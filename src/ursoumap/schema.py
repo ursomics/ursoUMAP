@@ -310,6 +310,21 @@ STYLE_FIELDS = [
       help="Smaller groups get no label on the plot (they stay in the legend)."),
     F(key="show_total", label="Show total cell count", type="bool", default=True, group="Labels",
       help="Writes e.g. '2,424 cells' at the bottom right of the plot."),
+    F(key="show_params", label="Show the settings on the figure", type="bool", default=False, group="Settings on figure",
+      help="Writes the settings that made this picture on it, e.g. 'Leiden r=0.6 · 10 clusters · 12 PCs · 15 neighbors · min_dist 0.3 · spread 1 · Harmony', "
+           "taken from the actual run."),
+    F(key="params_items", label="Which settings", type="choice_multi", group="Settings on figure", when={"show_params": [True]},
+      default=["clusters", "pcs", "neighbors", "min_dist", "spread", "basis"],
+      choices=ch(("clusters", "Clustering (method, resolution, clusters)"), ("pcs", "PCs used"), ("neighbors", "Neighbors (n_neighbors)"),
+                 ("min_dist", "UMAP min_dist"), ("spread", "UMAP spread"), ("basis", "Basis (PCA / Harmony / scVI …)"),
+                 ("embedding", "2-D method (UMAP / PaCMAP / TriMAP)"), ("cells", "Number of cells")),
+      help="Tick what to write; each value comes from the run that made the data, not from the form."),
+    F(key="params_loc", label="Where", type="choice", default="below", group="Settings on figure", when={"show_params": [True]},
+      choices=ch(("below", "Under the plot"), ("upper left", "Top left"), ("upper right", "Top right"), ("lower left", "Bottom left"),
+                 ("lower right", "Bottom right")),
+      help="Under the plot keeps the data clear; a corner puts the text in a small white box on the plot."),
+    F(key="params_size", label="Font size", type="float", default=8, min=4, max=30, step=1, group="Settings on figure", when={"show_params": [True]},
+      help="Points, 4–30."),
 ]
 STYLE_DEFAULTS = {f["key"]: copy.deepcopy(f["default"]) for f in STYLE_FIELDS}
 
@@ -458,13 +473,14 @@ _PTS = {"point_size", "alpha", "order", "edge", "edge_color", "edge_width", "out
 _CAT = {"palette", "colors", "na_color"}
 _NUM = {"cmap", "vmax", "vmin"}
 _EMB_AXES = {"axes", "arrow_len"} | _XY | _TK
+_PARAMS = {"show_params", "params_items", "params_loc", "params_size"}   # settings written on the figure
 _LEG = {"legend", "legend_size", "legend_cols", "show_counts", "label_outline", "repel", "label_bold", "label_min_cells"}
 STYLE_FOR = {
-    "embedding": _OUT | _PTS | _CAT | _NUM | _EMB_AXES | _LEG | {"show_total"},
-    "feature": _OUT | _PTS | _NUM | _EMB_AXES | {"legend", "legend_size", "show_total"},
-    "cellcycle": _OUT | _PTS | _EMB_AXES | {"legend", "legend_size"},
-    "integration": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | _LEG,
-    "umap_grid": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | {"legend_size", "label_outline"},
+    "embedding": _OUT | _PTS | _CAT | _NUM | _EMB_AXES | _LEG | {"show_total"} | _PARAMS,
+    "feature": _OUT | _PTS | _NUM | _EMB_AXES | {"legend", "legend_size", "show_total"} | _PARAMS,
+    "cellcycle": _OUT | _PTS | _EMB_AXES | {"legend", "legend_size"} | _PARAMS,
+    "integration": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | _LEG | _PARAMS,
+    "umap_grid": _OUT | _PTS | {"palette", "colors"} | _EMB_AXES | {"legend_size", "label_outline"} | _PARAMS,
     "qc_violin": _OUT | {"palette", "colors", "point_size", "alpha", "rasterize"} | _XY | _TK,
     "qc_scatter": _OUT | {"point_size", "alpha", "rasterize", "cmap", "vmax", "vmin", "legend", "legend_size"} | _XY | _TK,
     "doublet_hist": _OUT | {"palette"} | _XY | _TK,
@@ -550,6 +566,7 @@ SECTION_HELP = {
     "Colors": "Colors for groups and for gene expression. Set a color per group to keep it the same in every figure.",
     "Axes": "Title, axis labels and tick labels: tick to show or hide each one, and type your own text (empty = automatic).",
     "Labels": "Legend and the labels drawn on the plot.",
+    "Settings on figure": "Writes the settings that made the picture (resolution, PCs, neighbors, min_dist, spread, basis) on it, from the actual run.",
     "report_options": "Text and extra slides of the PowerPoint. Leave the title empty to use the project name.",
     "new_branch": "Pick the groups of cells to keep (for example every T-cell cluster). The subset gets its own folder inside this "
                   "project and is analysed again from normalization, so its clusters are finer.",

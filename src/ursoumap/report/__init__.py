@@ -7,9 +7,12 @@ import pandas as pd
 
 from .. import schema as S
 
-ACCENT = (0xE8, 0x47, 0x8B)
-DARK = (0x1F, 0x23, 0x28)
-MUTE = (0x6B, 0x72, 0x80)
+# reports use black Arial text only (colours stay inside the figures); table headers a light grey band
+ACCENT = (0x00, 0x00, 0x00)
+DARK = (0x00, 0x00, 0x00)
+MUTE = (0x00, 0x00, 0x00)
+HEAD = (0xE6, 0xE6, 0xE6)
+STRIPE = (0xF2, 0xF2, 0xF2)
 
 DEFAULTS = dict(title="", subtitle="", author="", title_slide=True, summary_slide=True, params_slide=True, marker_slides=True,
                 marker_groupby="", marker_top=10, clusters_per_slide=8, label_col="", captions=True, extra_images=[], file_name="", template="")
@@ -124,7 +127,6 @@ def build(p, figure_ids, options=None, out=None, log=None):
                 text(slide, Inches(0.5), Inches(0.25), W - Inches(1), Inches(0.7), title, 26, True)
             _clear_placeholders(slide)
         else:
-            bar = slide.shapes.add_shape(1, 0, 0, W, Inches(0.12)); bar.fill.solid(); bar.fill.fore_color.rgb = _rgb(ACCENT); bar.line.fill.background()
             text(slide, Inches(0.5), Inches(0.25), W - Inches(1), Inches(0.7), title, 26, True)
         top = Inches(1.05)
         if tpl and slide.shapes.title is not None:   # content goes under the template's own title box
@@ -157,8 +159,6 @@ def build(p, figure_ids, options=None, out=None, log=None):
             _clear_placeholders(s)
         else:
             s = prs.slides.add_slide(blank)
-            bg = s.shapes.add_shape(1, 0, 0, W, H); bg.fill.solid(); bg.fill.fore_color.rgb = _rgb((0xF6, 0xF4, 0xF0)); bg.line.fill.background()
-            bar = s.shapes.add_shape(1, Inches(0.8), Inches(2.6), Inches(1.2), Inches(0.1)); bar.fill.solid(); bar.fill.fore_color.rgb = _rgb(ACCENT); bar.line.fill.background()
             text(s, Inches(0.8), Inches(2.8), W - Inches(1.6), Inches(1.2), ttl, 40, True)
             text(s, Inches(0.8), Inches(4.0), W - Inches(1.6), Inches(0.6), sub, 18, False, MUTE)
             text(s, Inches(0.8), Inches(4.6), W - Inches(1.6), Inches(0.6), by, 14, False, MUTE)
@@ -206,6 +206,15 @@ def build(p, figure_ids, options=None, out=None, log=None):
             _picture(s, png, Inches(0.5), y0, W - Inches(1), H - y0 - Inches(0.55 if cap else 0.4) - Inches(0.35))
             if cap:
                 text(s, Inches(0.5), H - Inches(0.85), W - Inches(1), Inches(0.35), f["caption"], 11, False, MUTE)
+        if f.get("results") or f.get("summary"):   # a multi-panel figure: its write-up in the speaker notes
+            parts = [f.get("title", ""), "", "Legend: " + f.get("caption", "")] if f.get("caption") else [f.get("title", "")]
+            if f.get("summary"):
+                parts += ["", "Summary", f["summary"]]
+            if f.get("key_findings"):
+                parts += ["", "Key findings"] + [f"• {k}" for k in f["key_findings"]]
+            if f.get("results"):
+                parts += ["", "Results", f["results"]]
+            s.notes_slide.notes_text_frame.text = "\n".join(parts)
         n_slides += 1
     for img in o.get("extra_images") or []:
         if Path(img).exists():
@@ -253,8 +262,8 @@ def _table(slide, rows, x, y, w, col_w=None, size=11):
             for para in c.text_frame.paragraphs:
                 for run in para.runs:
                     run.font.size = Pt(size); run.font.name = "Arial"; run.font.bold = (i == 0)
-                    run.font.color.rgb = _rgb((0xFF, 0xFF, 0xFF) if i == 0 else DARK)
-            c.fill.solid(); c.fill.fore_color.rgb = _rgb(ACCENT if i == 0 else ((0xFF, 0xFF, 0xFF) if i % 2 else (0xF6, 0xF4, 0xF0)))
+                    run.font.color.rgb = _rgb(DARK)
+            c.fill.solid(); c.fill.fore_color.rgb = _rgb(HEAD if i == 0 else ((0xFF, 0xFF, 0xFF) if i % 2 else STRIPE))
             c.margin_top = c.margin_bottom = Pt(2)
     return t
 

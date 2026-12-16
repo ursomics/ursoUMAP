@@ -404,10 +404,34 @@ def create_app(token: str | None = None) -> Flask:
         d = request.get_json() or {}
         p = P()
         try:
-            rec = compose(p, d.get("ids") or [], d.get("number") or None, d.get("title") or "", d.get("ncols") or None, d.get("legend") or "")
+            rec = compose(p, d.get("ids") or [], d.get("number") or None, d.get("title") or "", d.get("ncols") or None, d.get("legend") or "",
+                          d.get("layout") or {}, d.get("texts") or {})
         except Exception as e:
             return err(e)
         return jsonify(figure=rec, figures=p.figures)
+
+    @app.post("/api/figures/docx")
+    def figures_docx_():
+        """figures/Figures.docx: every multi-panel figure on its own page with its title, legend, summary, key findings and results."""
+        from ..report.panels import figures_docx
+        p = P()
+        try:
+            out = figures_docx(p)
+        except Exception as e:
+            return err(e)
+        return jsonify(path=str(Path(out).relative_to(p.outdir)))
+
+    @app.post("/api/figures/texts")
+    def figures_texts():
+        """Edit the write-up of a multi-panel figure. Body {id, summary, key_findings (list or lines), results, caption}."""
+        from ..report.panels import set_texts
+        d = request.get_json() or {}
+        p = P()
+        try:
+            set_texts(p, d.get("id"), d)
+        except Exception as e:
+            return err(e)
+        return jsonify(figures=p.figures)
 
     @app.post("/api/figures/pdf")
     def figures_pdf_():

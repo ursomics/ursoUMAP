@@ -8,8 +8,8 @@ import pandas as pd
 
 from .. import schema as S
 
-ACCENT = (0xE8, 0x47, 0x8B)
-MUTE = (0x6B, 0x72, 0x80)
+ACCENT = (0, 0, 0)   # black Arial text only; colours stay inside the figures
+MUTE = (0, 0, 0)
 
 
 def build(p, figure_ids, options=None, out=None, log=None):
@@ -42,9 +42,9 @@ def build(p, figure_ids, options=None, out=None, log=None):
                 c = t.cell(i, j); c.text = ""
                 run = c.paragraphs[0].add_run(str(v)); run.font.size = Pt(size)
                 if i == 0:
-                    run.bold = True; run.font.color.rgb = RGBColor(255, 255, 255); shade(c, "E8478B")
+                    run.bold = True; shade(c, "E6E6E6")
                 elif i % 2 == 0:
-                    shade(c, "F6F4F0")
+                    shade(c, "F2F2F2")
                 if widths:
                     c.width = widths[j]
         doc.add_paragraph()
@@ -55,6 +55,13 @@ def build(p, figure_ids, options=None, out=None, log=None):
 
     # title
     h = doc.add_heading(o["title"] or f"{p.name}: single-cell analysis", 0)
+    for st_ in ("Title", "Heading 1", "Heading 2", "Heading 3"):   # Word's blue headings: black Arial
+        try:
+            hs = doc.styles[st_]; hs.font.name = "Arial"; hs.font.color.rgb = RGBColor(0, 0, 0)
+        except KeyError:
+            pass
+    for r_ in h.runs:
+        r_.font.color.rgb = RGBColor(0, 0, 0); r_.font.name = "Arial"
     sub = o["subtitle"] or (f"{a.n_obs:,} cells · {a.n_vars:,} genes" + (f" · {a.obs[_ck(a)].nunique()} clusters" if _ck(a) in a.obs else ""))
     muted(sub, 11)
     muted((o["author"] + " · " if o["author"] else "") + time.strftime("%d %B %Y") + (f" · subset {p.branch}" if p.branch else ""), 10)
@@ -95,8 +102,10 @@ def build(p, figure_ids, options=None, out=None, log=None):
         doc.add_picture(png, width=width)
         if o["captions"] and f.get("caption"):
             para = doc.add_paragraph(); r = para.add_run(f["caption"]); r.font.size = Pt(9)
-            if f.get("kind") == "composite":   # a figure legend: bold title first, as in a paper
-                para.paragraph_format.space_after = Pt(10)
+            if f.get("kind") == "composite":   # a figure legend, then its Summary / Key findings / Results as in a manuscript
+                para.paragraph_format.space_after = Pt(6)
+                from .panels import add_write_up
+                add_write_up(doc, f, Pt)
     if o["marker_slides"]:
         gb = o["marker_groupby"] or p.params["markers"].get("groupby") or _ck(a)
         from ..project import slug

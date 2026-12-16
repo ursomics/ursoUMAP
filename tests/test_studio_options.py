@@ -9,9 +9,10 @@ PERTURB = dict(width=lambda v: v * 1.6, height=lambda v: v * 1.6, transparent=Tr
                palette="okabe", na_color="#00ff00", cmap="viridis", vmax="p50", vmin="p40", axes="full", arrow_len=0.45, show_title=False, show_xlabel=False, show_ylabel=False,
                xlabel="Custom X", ylabel="Custom Y", show_xticks=False, show_yticks=False,
                legend="none", legend_size=18, legend_cols=3, show_counts=True, label_outline=False,
-               repel=lambda v: not v, label_bold=lambda v: not v, label_min_cells=100000, show_total=lambda v: not v)
+               repel=lambda v: not v, label_bold=lambda v: not v, label_min_cells=100000, show_total=lambda v: not v,
+               show_params=True, params_items=["pcs"], params_loc="upper left", params_size=20)
 NEEDS = dict(legend_cols=dict(legend="right"), show_counts=dict(legend="right"), edge_color=dict(edge=True), edge_width=dict(edge=True), outline_color=dict(outline=True), label_outline=dict(legend="on data"), repel=dict(legend="on data"), label_bold=dict(legend="on data"), label_min_cells=dict(legend="on data"),
-             arrow_len=dict(axes="arrows"), show_xticks=dict(axes="full"), show_yticks=dict(axes="full"))
+             arrow_len=dict(axes="arrows"), params_items=dict(show_params=True), params_loc=dict(show_params=True), params_size=dict(show_params=True), show_xticks=dict(axes="full"), show_yticks=dict(axes="full"))
 
 
 def _png(p, kind, args, style):

@@ -40,3 +40,23 @@ def test_template_report(project, tmp_path):
     titles = [s.shapes.title.text for s in prs.slides if s.shapes.title is not None]
     assert "old" not in titles and prs.slide_width == t.slide_width
     assert not any(ph.has_text_frame and not ph.text_frame.text.strip() for s in prs.slides for ph in s.placeholders)
+
+
+def test_publication_layout_and_write_up(project):
+    from docx import Document
+    from pptx import Presentation
+    from ursoumap.plots import save_figure
+    from ursoumap.report import build, panels as PN
+    a = save_figure(project, "embedding", {"basis": "X_umap"}, name="lay_a")
+    b = save_figure(project, "qc_violin", {"stage": "before"}, name="lay_b")
+    rec = PN.compose(project, [a["id"], b["id"]], 7, layout=dict(width_mm=89, label_case="lower", label_color="#ff0000", rows="A/B"))
+    assert rec["size_mm"][0] == 89 and rec["layout"]["label_case"] == "lower"
+    assert rec["results"] and rec["summary"] and isinstance(rec["key_findings"], list)
+    PN.set_texts(project, rec["id"], {"results": "My own results.", "key_findings": "one\ntwo"})
+    f = next(x for x in project.figures if x["id"] == rec["id"])
+    assert f["results"] == "My own results." and f["key_findings"] == ["one", "two"]
+    d = Document(PN.figures_docx(project, [rec["id"]]))
+    txt = "\n".join(x.text for x in d.paragraphs)
+    assert "My own results." in txt and "Key findings" in txt
+    prs = Presentation(build(project, [rec["id"]], dict(title_slide=False, summary_slide=False, params_slide=False, marker_slides=False)))
+    assert any("My own results." in s.notes_slide.notes_text_frame.text for s in prs.slides if s.has_notes_slide)

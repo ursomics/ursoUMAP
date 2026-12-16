@@ -1674,8 +1674,22 @@ class Main(QMainWindow):
             if n == "basis":
                 w = QComboBox(); w.addItems(p.bases()); w.setCurrentText(args.get("basis", "X_umap")); w.currentTextChanged.connect(self._args_changed); add("Embedding", "basis", w)
             if n == "color":
-                w = QComboBox(); w.setEditable(True); w.addItems(self.obs_cols(False)); w.setCurrentText(args.get("color", sk if kind == "integration" else clusters_key(p.adata)) or "")
+                import re
+                rs = [c for c in p.adata.obs.columns if re.match(r"^(leiden|louvain)_r[0-9.]+$", str(c))] if kind == "embedding" else []
+                ck = clusters_key(p.adata)
+                if rs:   # pick any clustering resolution of the sweep (sets "Color by")
+                    rw = QComboBox(); rw.addItem("(other column)", "")
+                    for c in ([ck] if ck in p.adata.obs else []) + rs:
+                        n_ = p.adata.obs[c].nunique()
+                        rw.addItem(f"Final clustering · {c} · {n_} clusters" if c == ck else f"{c.replace('_r', ' r=', 1)} · {n_} clusters", c)
+                    self.arg_box.addWidget(QLabel("<b>Clustering resolution</b>")); self.arg_box.addWidget(rw)
+                w = QComboBox(); w.setEditable(True); w.addItems(self.obs_cols(False)); w.setCurrentText(args.get("color", sk if kind == "integration" else ck) or "")
                 w.currentTextChanged.connect(self._args_changed); add("Color by (column or gene)", "color", w)
+                if rs:
+                    def sync(t, rw=rw):
+                        i = rw.findData(t); rw.blockSignals(True); rw.setCurrentIndex(max(i, 0)); rw.blockSignals(False)
+                    sync(w.currentText()); w.currentTextChanged.connect(sync)
+                    rw.currentIndexChanged.connect(lambda _i, rw=rw, w=w: w.setCurrentText(rw.currentData()) if rw.currentData() else None)
                 w2 = QLineEdit(",".join(args.get("groups", []))); w2.editingFinished.connect(self._args_changed); add("Highlight only these groups (comma separated)", "groups", w2)
             if n in ("genes", "genes_or_top"):
                 w = QLineEdit(", ".join(args.get("genes", []))); w.setPlaceholderText("e.g. CD3D, MS4A1, LYZ"); w.editingFinished.connect(self._args_changed)
@@ -1936,6 +1950,19 @@ class Main(QMainWindow):
         tl.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl.fromLocalFile(it.data(Qt.UserRole))))
         cv.addWidget(tl); v.addWidget(c)
 
+    def _edit_write_up(self, f):
+        """Edit the legend and write-up of a multi-panel figure (used in the PowerPoint notes and the Word files)."""
+        from ..report import panels as PN
+        dlg = QDialog(self); dlg.setWindowTitle(f.get("title", "Figure")); dlg.resize(760, 640); lay = QVBoxLayout(dlg)
+        eds = {}
+        for k, lab in (("caption", "Legend"), ("summary", "Summary"), ("key_findings", "Key findings (one per line)"), ("results", "Results")):
+            lay.addWidget(QLabel(f"<b>{lab}</b>")); te = QTextEdit()
+            v = f.get(k) or ""; te.setPlainText("\n".join(v) if isinstance(v, list) else str(v)); lay.addWidget(te, 2 if k == "results" else 1); eds[k] = te
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel); bb.accepted.connect(dlg.accept); bb.rejected.connect(dlg.reject); lay.addWidget(bb)
+        if dlg.exec():
+            PN.set_texts(self.p, f["id"], {k: te.toPlainText() for k, te in eds.items()})
+            self.status.showMessage("Text saved", 5000); self.go("report")
+
     def _panels_card(self, v):
         """Multi-panel figures: click saved figures in order (panels A, B, C …); title and legend are written automatically."""
         p = self.p
@@ -1973,6 +2000,26 @@ class Main(QMainWindow):
         ttl = QLineEdit(); ttl.setPlaceholderText("Title: automatic, from what the panels show")
         row.addWidget(QLabel("Figure number")); row.addWidget(num); row.addWidget(QLabel("Panels per row")); row.addWidget(cols); row.addWidget(ttl, 1); cv.addLayout(row)
         leg = QTextEdit(); leg.setPlaceholderText("Legend: automatic, (A) … (B) … from each panel's settings and results"); leg.setFixedHeight(60); cv.addWidget(leg)
+        # layout for a journal: one final width, same height per row, trimmed margins, letters styled
+        cv.addWidget(QLabel("<b>Layout and panel letters</b>"))
+        cv.addWidget(dim("Panels in a row get the same height (each keeps its shape), white margins are trimmed and the figure is made at one "
+                         "final width. Each panel is drawn again at its final size, so its text prints at about the size chosen (a busy plot is "
+                         "never squeezed so far that its own labels overlap)."))
+        try:
+            lay0 = PN.layout_options(json.loads(self.settings.value("panel_layout", "{}") or "{}"))
+        except Exception:
+            lay0 = PN.layout_options()
+        lay_form = Form(PN.LAYOUT_FIELDS, dict(lay0), ncols=3); cv.addWidget(lay_form)
+        lay_form.changed.connect(lambda: self.settings.setValue("panel_layout", json.dumps(lay_form.values())))
+        rst = QPushButton("Journal defaults"); rst.clicked.connect(lambda: (self.settings.remove("panel_layout"), self.go("report")))
+        hl = QHBoxLayout(); hl.addWidget(rst); hl.addStretch(1); cv.addLayout(hl)
+        cv.addWidget(QLabel("<b>Summary, key findings and results</b>"))
+        cv.addWidget(dim("Written from this project's numbers and settings, results only (no cell-type calls). They go into the PowerPoint speaker "
+                         "notes and, in Word, under the figure legend. Leave empty for the automatic text; you can edit them after the figure is made."))
+        wu = {}
+        for k_, ph, h_ in (("summary", "Summary: automatic", 46), ("key_findings", "Key findings, one per line: automatic", 60),
+                           ("results", "Results: automatic, a manuscript-style paragraph", 70)):
+            te = QTextEdit(); te.setPlaceholderText(ph); te.setFixedHeight(h_); cv.addWidget(te); wu[k_] = te
         row = QHBoxLayout(); go = primary("Make figure"); clr = QPushButton("Clear the panels"); row.addWidget(go); row.addWidget(clr)
         out = QLabel(""); out.setOpenExternalLinks(True)
 
@@ -1980,25 +2027,34 @@ class Main(QMainWindow):
             if not sel:
                 QMessageBox.information(self, "Multi-panel figure", "Click the figures to use as panels first."); return
             ids, n, t_, k, lg = list(sel), num.value(), ttl.text().strip(), cols.currentData() or None, leg.toPlainText().strip()
+            lay = lay_form.values(); texts = {k_: te.toPlainText().strip() for k_, te in wu.items()}
             def done(rec):
                 if self.report_sel is not None and rec["id"] not in self.report_sel:
                     self.report_sel.append(rec["id"])
                 self.status.showMessage(f"{rec['title'].split('.')[0]} saved", 8000); self.go("report")
-            self.task(f"Make Figure {n}", lambda: PN.compose(p, ids, n, t_, k, lg), done)
+            self.task(f"Make Figure {n}", lambda: PN.compose(p, ids, n, t_, k, lg, lay, texts), done)
         go.clicked.connect(make); clr.clicked.connect(lambda: (sel.clear(), relabel()))
         if comps:
             pb = QPushButton("All figures as one PDF (one per page)")
             pb.clicked.connect(lambda: self.task("Figures PDF", lambda: PN.figures_pdf(p),
                                                  lambda f: out.setText(f"<a href='{QUrl.fromLocalFile(f).toString()}'>Open Figures.pdf</a>")))
             row.addWidget(pb)
+            wb = QPushButton("All figures as one Word file (.docx)")
+            wb.setToolTip("Manuscript style: each figure on its own page with its title, legend, summary, key findings and results")
+            wb.clicked.connect(lambda: self.task("Figures Word file", lambda: PN.figures_docx(p),
+                                                 lambda f: out.setText(f"<a href='{QUrl.fromLocalFile(f).toString()}'>Open Figures.docx</a>")))
+            row.addWidget(wb)
         row.addWidget(out, 1); cv.addLayout(row)
         for f in comps:
             letters = ", ".join(chr(65 + i) for i in range(len(f.get("panels", []))))
             l = QLabel(f"<b>{html_escape(f['title'])}</b> <span style='color:gray'>panels {letters} · "
                        f"<a href='{QUrl.fromLocalFile(f['files']['png']).toString()}'>PNG</a> · "
-                       f"<a href='{QUrl.fromLocalFile(f['files'].get('pdf', f['files']['png'])).toString()}'>PDF</a></span><br>"
+                       f"<a href='{QUrl.fromLocalFile(f['files'].get('pdf', f['files']['png'])).toString()}'>PDF</a>"
+                       + (f" · {f['size_mm'][0]} × {f['size_mm'][1]} mm" if f.get("size_mm") else "") + "</span><br>"
                        f"<span style='color:gray'>{html_escape(f.get('caption', ''))}</span>")
             l.setWordWrap(True); l.setOpenExternalLinks(True); cv.addWidget(l)
+            eb = QPushButton("Edit summary, key findings and results…"); eb.clicked.connect(lambda _=False, f=f: self._edit_write_up(f))
+            hl = QHBoxLayout(); hl.addWidget(eb); hl.addStretch(1); cv.addLayout(hl)
         v.addWidget(c)
 
     # ------------------------------------------------------------ subset & recluster

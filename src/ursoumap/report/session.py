@@ -10,10 +10,11 @@ from pathlib import Path
 
 from .. import schema as S, __version__
 
-ACCENT = "#E8478B"
-DARK = "#1F2328"
-MUTE = "#6B7280"
-STRIPE = "#F6F4F0"
+ACCENT = "#000000"   # reports: black Arial text only; table headers a light grey band
+DARK = "#000000"
+MUTE = "#000000"
+STRIPE = "#F2F2F2"
+HEAD = "#E6E6E6"
 
 # name shown, distribution names to look up, import name, what ursoUMAP uses it for
 PY_PACKAGES = [
@@ -576,7 +577,7 @@ def _docx(info, out):
         t = doc.add_table(rows=1, cols=len(hdr)); t.alignment = WD_TABLE_ALIGNMENT.LEFT; t.style = "Table Grid"
         for j, h in enumerate(hdr):
             c = t.rows[0].cells[j]; c.text = ""; r = c.paragraphs[0].add_run(str(h)); r.bold = True; r.font.size = Pt(size)
-            r.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF); shade(c, ACCENT)
+            shade(c, HEAD)
         for i, row in enumerate(rows):
             cells = t.add_row().cells
             for j, v in enumerate(row):
@@ -584,7 +585,7 @@ def _docx(info, out):
                 if j == 0:
                     r.bold = True
                 if str(v) == "not installed":
-                    r.font.color.rgb = RGBColor(0xC0, 0x39, 0x2B)
+                    r.italic = True
                 if i % 2:
                     shade(cells[j], STRIPE)
         if widths:
@@ -648,7 +649,9 @@ def _pdf(info, out):
 
     W, H = 8.27, 11.69; L, R_, T, B = 0.7, 0.7, 0.75, 0.75
     CW = W - L - R_
-    FONT = "DejaVu Sans"; MONO = "DejaVu Sans Mono"
+    from matplotlib import font_manager as _fm
+    _have = {x.name for x in _fm.fontManager.ttflist}
+    FONT = "Arial" if "Arial" in _have else "DejaVu Sans"; MONO = "Menlo" if "Menlo" in _have else "DejaVu Sans Mono"
     pdf = PdfPages(str(out), metadata={"Title": _title(info), "Creator": f"ursoUMAP {info['machine']['ursoumap']}"})
     state = dict(fig=None, y=0.0, page=0)
 
@@ -656,7 +659,6 @@ def _pdf(info, out):
         if state["fig"] is not None:
             finish()
         f = Figure(figsize=(W, H)); state["fig"] = f; state["y"] = H - T; state["page"] += 1
-        f.patches.append(Rectangle((0, H - 0.12), W, 0.12, transform=f.dpi_scale_trans, facecolor=ACCENT, edgecolor="none", figure=f))
 
     def finish():
         f = state["fig"]
@@ -725,12 +727,12 @@ def _pdf(info, out):
 
         def draw(cells, kind):
             h = row_h(cells, kind); f = state["fig"]; y = state["y"]
-            fill = ACCENT if kind == "hdr" else (STRIPE if kind == "odd" else None)
+            fill = HEAD if kind == "hdr" else (STRIPE if kind == "odd" else None)
             if fill:
                 f.patches.append(Rectangle((L, y - h), CW, h, transform=f.dpi_scale_trans, facecolor=fill, edgecolor="none", figure=f))
             x = L
             for j, ((c, w), ls) in enumerate(zip(zip(cells, widths), lines(cells, kind))):
-                col = "#FFFFFF" if kind == "hdr" else ("#C0392B" if c == "not installed" else DARK)
+                col = DARK
                 for i, ln in enumerate(ls):   # one text per line at a fixed spacing: the band height is exactly lines × lh
                     put(x + pad, y - pad - i * lh, ln, size, col, kind == "hdr" or j == 0)
                 x += w

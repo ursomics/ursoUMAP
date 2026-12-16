@@ -41,3 +41,11 @@ def test_word_report(project):
 def test_package_pdf_rows_fit(project):
     from ursoumap.report.session import build
     assert build(project, "pdf").endswith(".pdf")
+
+
+def test_settings_on_figure(project):
+    from ursoumap.plots import figures as F
+    t = F.params_text(project, "embedding", {}, ["pcs", "neighbors", "min_dist", "spread"])
+    assert "PCs" in t and "n_neighbors" in t and "min_dist" in t
+    fig = F.make(project, "embedding", {}, dict(project.style, show_params=True, params_loc="upper left"))
+    assert any(t in x.get_text() for ax in fig.axes for x in ax.texts)

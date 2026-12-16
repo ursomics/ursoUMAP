@@ -792,7 +792,72 @@ def make(p, kind, args=None, style=None):
     style = S.coerce_style(style if style is not None else p.style)
     fig = MAKERS[kind](p, dict(args or {}), style)
     _finish(fig, kind, style)
+    if style.get("show_params") and kind in PARAMS_KINDS:
+        _params_note(p, fig, kind, dict(args or {}), style)
     return fig
+
+
+PARAMS_KINDS = {"embedding", "feature", "cellcycle", "integration", "umap_grid"}
+
+
+def params_text(p, kind="embedding", args=None, items=None):
+    """The settings that made an embedding picture, from the actual run (not the form): clustering, PCs, neighbors, UMAP min_dist / spread …"""
+    import re
+    a = p.adata; u = a.uns.get("urso", {}); args = args or {}
+    items = items or ["clusters", "pcs", "neighbors", "min_dist", "spread", "basis"]
+    rp = (p.done.get("reduce") or {}).get("params") or p.params["reduce"]
+    imported = bool(u.get("imported"))
+    out = []
+    for it in items:
+        if it == "clusters":
+            from ..steps.cluster import METHODS
+            col = str(args.get("color") or "") if kind == "embedding" else ""
+            m_ = re.match(r"^(leiden|louvain)_r([0-9.]+)$", col)
+            ck = _ck(p)
+            if m_:   # a resolution of the sweep
+                n = a.obs[col].nunique(); out.append(f"{METHODS[m_.group(1)]} r={float(m_.group(2)):g} · {n} clusters")
+            elif ck in a.obs and kind != "umap_grid":
+                m = u.get("cluster_method", "leiden")
+                r = f" r={u['resolution']:g}" if u.get("resolution") is not None and m in ("leiden", "louvain") else ""
+                out.append(f"{METHODS.get(m, m if m != 'imported' else ck)}{r} · {a.obs[ck].nunique()} clusters")
+        elif it == "pcs" and u.get("n_pcs"):
+            out.append(f"{u['n_pcs']} PCs")
+        elif it == "neighbors" and not imported and rp.get("n_neighbors"):
+            out.append(f"n_neighbors {rp['n_neighbors']}")
+        elif it == "min_dist" and not imported and u.get("embedding", "umap") == "umap" and rp.get("min_dist") is not None:
+            out.append(f"min_dist {rp['min_dist']:g}")
+        elif it == "spread" and not imported and u.get("embedding", "umap") == "umap" and rp.get("spread") is not None:
+            out.append(f"spread {rp['spread']:g}")
+        elif it == "basis" and u.get("rep"):
+            from ..steps.integrate import LABEL
+            rep = u["rep"]; b = str(args.get("basis") or "")
+            if b.startswith("X_umap_"):   # a per-method UMAP of the integration comparison
+                tail = b[len("X_umap_"):]
+                rep = "X_pca" if tail in ("pca", "unintegrated") else next((k for k in LABEL if k.lower() == f"x_{tail}".lower()), rep)
+            out.append(LABEL.get(rep, rep.replace("X_", "")))
+        elif it == "embedding":
+            out.append({"umap": "UMAP", "pacmap": "PaCMAP", "trimap": "TriMAP"}.get(u.get("embedding", "umap"), u.get("embedding", "")))
+        elif it == "cells":
+            out.append(f"{a.n_obs:,} cells")
+    if imported:
+        out.append("from the file")
+    return " · ".join(x for x in out if x)
+
+
+def _params_note(p, fig, kind, args, style):
+    txt = params_text(p, kind, args, style.get("params_items"))
+    if not txt:
+        return
+    size = float(style.get("params_size", 8) or 8); loc = style.get("params_loc", "below")
+    axes = [ax for ax in fig.axes if getattr(ax, "_colorbar", None) is None and ax.get_visible()]
+    if loc == "below" or not axes:
+        fig.text(0.5, 0.0, txt, ha="center", va="top", fontsize=size, color="#555555", wrap=True)
+        return
+    ax = axes[0]
+    x, ha = (0.01, "left") if "left" in loc else (0.99, "right")
+    y, va = (0.99, "top") if "upper" in loc else (0.01, "bottom")
+    ax.text(x, y, txt, transform=ax.transAxes, ha=ha, va=va, fontsize=size, color="#444444", zorder=10,
+            bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor="none", alpha=0.75))
 
 
 EMBEDDING_KINDS = {"embedding", "feature", "cellcycle", "integration", "umap_grid"}   # these handle axes and legends themselves
