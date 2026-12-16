@@ -283,11 +283,13 @@ class Form(QWidget):
                         w.addItem(txt, k)
                     i = w.findData(val); w.setCurrentIndex(max(0, i)); w.currentIndexChanged.connect(self.changed)
                 elif t == "choice_multi":
-                    w = QWidget(); hl = QHBoxLayout(w); hl.setContentsMargins(0, 0, 0, 0); hl.setSpacing(16); w.boxes = []
-                    for k, txt in f["choices"]:
+                    # several rows (2 per row) so long option lists do not run off the right edge
+                    w = QWidget(); gl = QGridLayout(w); gl.setContentsMargins(0, 0, 0, 0); gl.setHorizontalSpacing(24); gl.setVerticalSpacing(6); w.boxes = []
+                    per = 2 if len(f["choices"]) > 3 else len(f["choices"])
+                    for i, (k, txt) in enumerate(f["choices"]):
                         cb = QCheckBox(txt); cb.setProperty("val", k); cb.setChecked(k in (val or [])); cb.toggled.connect(self.changed)
-                        hl.addWidget(cb); w.boxes.append(cb)
-                    hl.addStretch(1)
+                        gl.addWidget(cb, i // per, i % per); w.boxes.append(cb)
+                    gl.setColumnStretch(per, 1)
                 elif t == "obs":
                     w = QComboBox(); w.setEditable(True); w.addItem("")
                     for o in obs_cols():

@@ -138,7 +138,7 @@ table.t td.num{text-align:right;font-variant-numeric:tabular-nums}
 .fgrid .full{grid-column:1/-1}
 .fld label.f{margin:0}.fld .h{color:var(--mute);font-size:calc(12px * var(--k));margin-top:3px}
 .fld .chk{display:flex;align-items:center;gap:10px;font-weight:600;font-size:calc(13px * var(--k));margin-top:14px}
-.multi{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.multi label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-weight:400;font-size:calc(12.5px * var(--k));cursor:pointer;background:var(--bg)}
+.multi{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:6px;margin-top:6px}.multi label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-weight:400;font-size:calc(12.5px * var(--k));cursor:pointer;background:var(--bg)}
 .multi label.on{border-color:var(--accent);background:var(--chip)}.multi input{width:18px!important;height:18px!important;min-width:18px}
 .studio{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;align-items:start}
 .studio .ctl{position:sticky;top:10px;max-height:calc(100vh - 30px);overflow:auto;padding-right:4px}
