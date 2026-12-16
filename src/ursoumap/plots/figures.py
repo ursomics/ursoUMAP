@@ -117,14 +117,15 @@ def _title(ax, style, auto):
     ax.set_title(style.get("title") or auto, loc="center")
 
 
-def _legend(ax, fig, cats, colors, style, counts=None):
+def _legend(ax, fig, cats, colors, style, counts=None, title=None):
     mode = style.get("legend", "right")
     if mode in ("right", "both"):
         handles = [Line2D([0], [0], marker="o", color="w", markerfacecolor=colors[c], markersize=7, markeredgewidth=0,
                           label=f"{c} ({counts.get(c, 0):,})" if (counts is not None and style.get("show_counts")) else c) for c in cats]
         nc = int(style.get("legend_cols") or 0) or (1 if len(cats) <= 14 else 2 if len(cats) <= 30 else 3)
         ax.legend(handles=handles, loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False, ncol=nc, handletextpad=0.2, columnspacing=0.8,
-                  borderaxespad=0.2, fontsize=float(style.get("legend_size", 9)))
+                  borderaxespad=0.2, fontsize=float(style.get("legend_size", 9)), title=title,
+                  title_fontsize=float(style.get("legend_size", 9)) if title else None, alignment="left")
 
 
 def _labels_on_data(ax, xy, s, cats, style):
@@ -771,8 +772,10 @@ def composition(p, args, style):
         ax.barh(frac.index, frac[c], left=left, color=cols[c], label=c, edgecolor="white", linewidth=0.3); left += frac[c].values
     ax.set_xlabel("% of cells"); ax.set_ylabel(split); ax.set_xlim(0, 100); ax.invert_yaxis()
     lg = style.get("legend", "right")
-    _legend(ax, fig, list(frac.columns), cols, dict(style, legend="none" if lg == "none" else "right"), ct.sum(axis=0).to_dict())
-    _title(ax, style, f"{gb} per {split}")
+    _legend(ax, fig, list(frac.columns), cols, dict(style, legend="none" if lg == "none" else "right"), ct.sum(axis=0).to_dict(), title=gb)
+    from ..steps.cluster import COLUMN
+    what = f"Clusters ({gb})" if gb in COLUMN.values() else gb   # cluster column, or a label column such as cell_type
+    _title(ax, style, f"{what} per {split}")
     ct.to_csv(p.path("tables", f"composition_{gb}_by_{split}.csv"))
     return fig
 

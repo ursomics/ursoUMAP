@@ -433,7 +433,7 @@ PLOT_KINDS = [
     dict(key="violin", label="Gene violins", needs=["groupby", "genes"], after="normalize"),
     dict(key="matrixplot", label="Marker matrix plot", needs=["groupby", "genes_or_top"], after="markers"),
     dict(key="marker_table", label="Marker table (image)", needs=["groupby"], after="markers"),
-    dict(key="composition", label="Cell-type composition per sample", needs=["groupby", "split"], after="cluster"),
+    dict(key="composition", label="Composition per sample", needs=["groupby", "split"], after="cluster"),
 ]
 PLOT = {p["key"]: p for p in PLOT_KINDS}
 for _st in STEPS:   # fill in the notes above
