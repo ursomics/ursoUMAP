@@ -25,6 +25,20 @@ def _rgb(t):
     return RGBColor(*t)
 
 
+def report_defaults(p):
+    """What the report uses when Title / Subtitle / File name are left empty (shown greyed in those boxes)."""
+    from ..project import slug
+    a = p.adata
+    sub = (f"{a.n_obs:,} cells · {a.n_vars:,} genes" + (f" · {a.obs[_ck(a)].nunique()} clusters" if _ck(a) in a.obs else "")) if a is not None else ""
+    return dict(title=f"{p.name}: single-cell analysis", subtitle=sub, file_name=slug(f"{p.name}_report"),
+                author="optional, e.g. your name (left out when empty)")
+
+
+def visible(files):
+    """Leave out Office lock files (~$…) and hidden or temporary files (.…) from the file lists."""
+    return [x for x in files if not Path(x).name.startswith(("~$", ".", "~"))]
+
+
 def templates(p):
     """PowerPoint templates added to this project (report/templates)."""
     d = p.outdir.joinpath(*TEMPLATE_DIR)
@@ -142,8 +156,9 @@ def build(p, figure_ids, options=None, out=None, log=None):
     a = p.adata
     n_slides = 0
     if o["title_slide"]:
-        ttl = o["title"] or f"{p.name}: single-cell analysis"
-        sub = o["subtitle"] or (f"{a.n_obs:,} cells · {a.n_vars:,} genes" + (f" · {a.obs[_ck(a)].nunique()} clusters" if _ck(a) in a.obs else ""))
+        dflt = report_defaults(p)
+        ttl = o["title"] or dflt["title"]
+        sub = o["subtitle"] or dflt["subtitle"]
         by = (o["author"] + " · " if o["author"] else "") + time.strftime("%d %B %Y")
         if tpl:
             s = prs.slides.add_slide(title_l)

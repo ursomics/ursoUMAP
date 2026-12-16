@@ -327,7 +327,7 @@ function fieldHTML(stepKey,f,v){
   else if(f.type==='int'||f.type==='float')inp=`<input type="number" id="${id}" value="${v}" ${f.min!=null?`min="${f.min}"`:''} ${f.max!=null?`max="${f.max}"`:''} step="${f.step||(f.type==='int'?1:'any')}">`;
   else if(f.type==='color')inp=`<input type="color" id="${id}" value="${esc(v)}" style="height:34px;padding:2px">`;
   else if(f.type==='file'||f.type==='dir')inp=`<span class="row"><input type="text" id="${id}" value="${esc(v)}" style="flex:1"><button class="btn sm" data-pick="${id}" data-kind="${f.type==='dir'?'folder':'file'}">Browse</button></span>`;
-  else inp=`<input type="text" id="${id}" value="${esc(v??'')}">`;
+  else inp=`<input type="text" id="${id}" value="${esc(v??'')}"${f.placeholder?` placeholder="${esc(f.placeholder)}"`:''}>`;
   const full=(f.type==='file'||f.type==='dir')?' full':'';
   return `<div class="fld${full}"${w}><label class="f">${esc(f.label)}${inp}</label>${h}</div>`}
 function readField(stepKey,f){const el=$(`#f_${stepKey}_${f.key}`);if(!el)return undefined;
@@ -597,7 +597,7 @@ function renderStudio(m){
      <button class="btn sm" id="stUndo" title="Undo the last change (Cmd/Ctrl+Z)">↶ Undo</button><button class="btn sm" id="stRedo" title="Redo (Cmd/Ctrl+Shift+Z)">↷ Redo</button>
      <button class="btn sm" id="stDiscard" title="Go back to how this figure looked when you opened Plot studio">Discard changes</button>
      ${STUDIO_FROM&&STUDIO_FROM!=='plots'&&PAGES().some(p=>p.key===STUDIO_FROM)?`<button class="btn sm" id="stBack" title="Go back to the step you came from">← Back to ${esc(PAGES().find(p=>p.key===STUDIO_FROM).title)}</button>`:''}</div>
-   <div class="stage"><div class="row"><input type="text" id="fname" placeholder="file name (optional)" style="flex:1;margin:0"><input type="text" id="ftitle" placeholder="slide title (optional)" style="flex:1;margin:0"><button class="btn pri" id="fsave">Save figure</button></div>
+   <div class="stage"><div class="row"><input type="text" id="fname" placeholder="file name: automatic, from the plot and its settings" style="flex:1;margin:0"><input type="text" id="ftitle" placeholder="slide title: automatic, from the plot" style="flex:1;margin:0"><button class="btn pri" id="fsave">Save figure</button></div>
    <div class="hint" id="pmsg"></div><img id="pimg" alt=""></div>
    <div class="savedbox"><b>Saved figures</b> <span class="hint" title="${esc(PJ.outdir)}/figures">Pick them for the report on the next page.</span><div class="gal small" id="sgal"></div></div></div></div>`;
   const draw=debounce(drawPlot,350);
@@ -687,8 +687,8 @@ function renderReport(m){
    <div class="row" style="margin-bottom:10px"><button class="btn pri" id="saveAllFigs" title="Every figure every step shows (with your Plot studio edits), saved as PNG / PDF / SVG into figures/ and added here">Save all figures (every step)</button><button class="btn" id="stdFigs" title="QC, normalization, PCA, integration, clustering and marker figures with the project style">Make standard figures</button><button class="btn sm" id="selAll">Select all</button><button class="btn sm" id="selNone">Select none</button></div><div class="gal" id="rgal"></div></div>
   <div class="card"><h2>Report options</h2>${hlp('report_options')}<div class="fgrid">
    <label class="f">PowerPoint template<select id="r_tpl"><option value="">ursoUMAP style (no template)</option>${(PJ.templates||[]).map(t=>`<option ${localStorage.getItem('um-tpl')===t?'selected':''}>${esc(t)}</option>`).join('')}</select><span class="hint">Your own .pptx or .potx: slides use its layouts, fonts, colours and logo. <a href="#" id="tplUp">Add a template…</a><input type="file" id="tplFile" accept=".pptx,.potx" style="display:none"></span></label>
-   <label class="f">Title<input type="text" id="r_title" placeholder="${esc(PJ.name)}: single-cell analysis"></label><label class="f">Subtitle<input type="text" id="r_sub" placeholder="cells · genes · clusters"></label><label class="f">Author<input type="text" id="r_author" value="${esc(localStorage.getItem('um-author')||'')}"></label>
-   <label class="f">File name<input type="text" id="r_file" placeholder="${esc(PJ.name.replace(/[^A-Za-z0-9._-]+/g,'_'))}_report"></label>
+   <label class="f">Title<input type="text" id="r_title" placeholder="${esc((PJ.report_defaults||{}).title||'')}"></label><label class="f">Subtitle<input type="text" id="r_sub" placeholder="${esc((PJ.report_defaults||{}).subtitle||'')}"></label><label class="f">Author<input type="text" id="r_author" value="${esc(localStorage.getItem('um-author')||'')}" placeholder="${esc((PJ.report_defaults||{}).author||'')}"></label>
+   <label class="f">File name<input type="text" id="r_file" placeholder="${esc((PJ.report_defaults||{}).file_name||'')}"></label><p class="hint" style="grid-column:1/-1;margin:0">Greyed text is what is used when a box is left empty.</p>
    <div class="fld"><label class="chk"><input type="checkbox" id="r_ts" checked>Title slide</label></div><div class="fld"><label class="chk"><input type="checkbox" id="r_sum" checked>Data summary (cells per step and sample)</label></div>
    <div class="fld"><label class="chk"><input type="checkbox" id="r_par" checked>Settings slide</label></div><div class="fld"><label class="chk"><input type="checkbox" id="r_cap" checked>Captions under figures</label></div>
    <div class="fld"><label class="chk"><input type="checkbox" id="r_mk" checked>Marker table slides (at the end)</label></div>

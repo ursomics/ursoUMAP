@@ -332,6 +332,8 @@ class Form(QWidget):
                     bt.clicked.connect(pick)
                 else:
                     w = QLineEdit(str(val if val is not None else "")); w.editingFinished.connect(self.changed)
+                    if f.get("placeholder"):   # greyed: what is used when the box is left empty
+                        w.setPlaceholderText(str(f["placeholder"]))
                 v.addWidget(w)
             if f.get("help"):
                 hl_ = dim(f["help"]); scaled(hl_, 0.85); v.addWidget(hl_); self.helps.append(hl_)
@@ -1644,7 +1646,7 @@ class Main(QMainWindow):
             self._undo_keys = (QShortcut(QKeySequence.Undo, self), QShortcut(QKeySequence.Redo, self))
             self._undo_keys[0].activated.connect(lambda: self.cur == "plots" and self._studio_undo())
             self._undo_keys[1].activated.connect(lambda: self.cur == "plots" and self._studio_redo())
-        row = QHBoxLayout(); self.fname = QLineEdit(); self.fname.setPlaceholderText("file name (optional)"); self.ftitle = QLineEdit(); self.ftitle.setPlaceholderText("slide title (optional)")
+        row = QHBoxLayout(); self.fname = QLineEdit(); self.fname.setPlaceholderText("file name: automatic, from the plot and its settings"); self.ftitle = QLineEdit(); self.ftitle.setPlaceholderText("slide title: automatic, from the plot")
         sb = primary("Save figure"); sb.clicked.connect(lambda: self.save_fig(self.studio_plot[0], self.studio_plot[1], S.coerce_style(self.style), self.fname.text().strip(), self.ftitle.text().strip()))
         row.addWidget(self.fname, 1); row.addWidget(self.ftitle, 1); row.addWidget(sb); rv.addLayout(row)
         self.pmsg = dim(""); rv.addWidget(self.pmsg); self.pimg = ImageLabel(); self.pimg.setMinimumHeight(420); rv.addWidget(self.pimg, 1)
@@ -1890,9 +1892,12 @@ class Main(QMainWindow):
                 QMessageBox.warning(self, "Template", str(e)); return
             self.settings.setValue("template", nm_); self.go("report")
         tb.clicked.connect(add_tpl); row.addWidget(tb); cv.addLayout(row)
-        from ..report import DEFAULTS
-        fields = [dict(key="title", label="Title", type="text", default=""), dict(key="subtitle", label="Subtitle", type="text", default=""),
-                  dict(key="author", label="Author", type="text", default=self.settings.value("author", "")), dict(key="file_name", label="File name", type="text", default=""),
+        from ..report import DEFAULTS, report_defaults
+        rd = report_defaults(p)
+        fields = [dict(key="title", label="Title", type="text", default="", placeholder=rd["title"]),
+                  dict(key="subtitle", label="Subtitle", type="text", default="", placeholder=rd["subtitle"]),
+                  dict(key="author", label="Author", type="text", default=self.settings.value("author", ""), placeholder=rd["author"]),
+                  dict(key="file_name", label="File name", type="text", default="", placeholder=rd["file_name"]),
                   dict(key="title_slide", label="Title slide", type="bool", default=True), dict(key="summary_slide", label="Data summary", type="bool", default=True),
                   dict(key="params_slide", label="Settings slide", type="bool", default=True), dict(key="captions", label="Captions under figures", type="bool", default=True),
                   dict(key="marker_slides", label="Marker table slides (at the end)", type="bool", default=True),
@@ -1901,6 +1906,7 @@ class Main(QMainWindow):
                   dict(key="clusters_per_slide", label="Clusters per slide", type="int", default=8, min=2, max=20),
                   dict(key="label_col", label="Show labels from", type="choice", default="", choices=[["", "(none)"]] + [[k, k] for k in p.labels])]
         rf = Form(fields, {}, self.obs_cols); cv.addWidget(rf)
+        cv.addWidget(dim("Greyed text is what is used when a box is left empty."))
         row = QHBoxLayout(); bb = primary("Build PPTX report"); row.addWidget(bb)
         bw = QPushButton("Build Word report (.docx)"); bw.setToolTip("The same report as a Word document: summary, settings, each figure with its title and legend, marker genes")
         row.addWidget(bw); self.rep_out = QLabel(""); self.rep_out.setOpenExternalLinks(True); row.addWidget(self.rep_out, 1)
@@ -1917,8 +1923,9 @@ class Main(QMainWindow):
             self.task("Build Word report" if fmt == "docx" else "Build PPTX report", lambda: (build_docx if fmt == "docx" else R.build)(p, ids, o),
                       lambda out: (self.go("report"), self.rep_out.setText(f"<a href='{QUrl.fromLocalFile(out).toString()}'>Open {Path(out).name}</a>")))
         bb.clicked.connect(lambda: build("pptx")); bw.clicked.connect(lambda: build("docx")); v.addWidget(c)
-        reps = sorted(x for x in [*(p.outdir / "report").glob("*.pptx"), *(p.outdir / "report").glob("*.docx")]
-                      if not x.name.endswith("_packages.docx")) if (p.outdir / "report").exists() else []
+        from ..report import visible
+        reps = sorted(visible([x for x in [*(p.outdir / "report").glob("*.pptx"), *(p.outdir / "report").glob("*.docx")]
+                               if not x.name.endswith("_packages.docx")])) if (p.outdir / "report").exists() else []
         if reps:
             l = QLabel("Reports: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in reps)); l.setOpenExternalLinks(True); cv.addWidget(l)
         self._panels_card(v); self._panels_report_card(v)
@@ -1932,7 +1939,7 @@ class Main(QMainWindow):
         bd = primary("Package report (.docx)"); bd.setToolTip("Word document (needs python-docx)"); bd.clicked.connect(lambda: self.package_report("docx", True, pkg_all.isChecked())); row.addWidget(bd)
         bp = QPushButton("Package report (.pdf)"); bp.clicked.connect(lambda: self.package_report("pdf", True, pkg_all.isChecked())); row.addWidget(bp)
         self.pkg_out = QLabel(""); self.pkg_out.setOpenExternalLinks(True); row.addWidget(self.pkg_out, 1); cv.addLayout(row)
-        prs = sorted([*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else []
+        prs = sorted(visible([*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")])) if (p.outdir / "report").exists() else []
         if prs:
             l = QLabel("Earlier: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in prs)); l.setOpenExternalLinks(True); cv.addWidget(l)
         v.addWidget(c)
@@ -1946,7 +1953,7 @@ class Main(QMainWindow):
         c, cv = card("Tables", f"Marker lists (CSV and TSV) for cell-type annotation, QC and clustering tables, in {p.outdir / 'tables'}.")
         cv.addWidget(dim("Click a file to preview its first rows below; double-click opens it."))
         tl = QListWidget(); tl.setMinimumHeight(200)
-        for f in sorted((p.outdir / "tables").glob("*")) if (p.outdir / "tables").exists() else []:
+        for f in sorted(visible(list((p.outdir / "tables").glob("*")))) if (p.outdir / "tables").exists() else []:
             it = QListWidgetItem(f.name); it.setData(Qt.UserRole, str(f)); tl.addItem(it)
         tl.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl.fromLocalFile(it.data(Qt.UserRole))))
         cv.addWidget(tl)

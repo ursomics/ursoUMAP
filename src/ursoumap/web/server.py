@@ -62,18 +62,30 @@ def create_app(token: str | None = None) -> Flask:
         from ..report import templates
         return templates(p)
 
+    def _vis(files):
+        from ..report import visible
+        return sorted(visible(list(files)))
+
+    def _rdefaults(p):
+        from ..report import report_defaults
+        try:
+            return report_defaults(p)
+        except Exception:
+            return {}
+
     def project_state(p: Project):
         a = p.adata
         return dict(params=p.params, status=p.status(), about={s['key']: p.about_numbers(s['key']) for s in S.STEPS}, done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, preview_edits=p.preview_edits, autosave=p.autosave, latest={f: p.latest_file(f).name for f in ("h5ad", "rds")}, inspect=_clean(p.inspect_info) if p.inspect_info else None, has_obs=p.meta_target() is not None, style=p.style,
                     outdir=str(p.outdir), name=p.name, branch=p.branch, branches=(st.root.branches if st.root else []),
                     has_data=a is not None, n_cells=int(a.n_obs) if a is not None else 0, n_genes=int(a.n_vars) if a is not None else 0,
                     obs=p.obs_columns(), bases=p.bases(), layers=list(a.layers) if a is not None else [],
-                    tables=sorted(str(x.relative_to(p.outdir)) for x in (p.outdir / "tables").glob("*") if x.is_file()) if (p.outdir / "tables").exists() else [],
-                    reports=sorted(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*.pptx"), *(p.outdir / "report").glob("*.docx")]
-                                   if not x.name.endswith("_packages.docx")) if (p.outdir / "report").exists() else [],
+                    tables=_vis(str(x.relative_to(p.outdir)) for x in (p.outdir / "tables").glob("*") if x.is_file()) if (p.outdir / "tables").exists() else [],
+                    reports=_vis(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*.pptx"), *(p.outdir / "report").glob("*.docx")]
+                                 if not x.name.endswith("_packages.docx")) if (p.outdir / "report").exists() else [],
+                    report_defaults=_rdefaults(p),
                     templates=_templates(p), figures_pdf=(p.outdir / "figures" / "Figures.pdf").exists(),
-                    exports=sorted(str(x.relative_to(p.outdir)) for x in [*p.outdir.glob("*_final.*"), *p.outdir.glob("*_latest.h5ad"), *p.outdir.glob("*_latest.rds")]) if p.outdir.exists() else [],
-                    pkg_reports=sorted(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else [],
+                    exports=_vis(str(x.relative_to(p.outdir)) for x in [*p.outdir.glob("*_final.*"), *p.outdir.glob("*_latest.h5ad"), *p.outdir.glob("*_latest.rds")]) if p.outdir.exists() else [],
+                    pkg_reports=_vis(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else [],
                     urso=_clean(dict(a.uns.get("urso", {}))) if a is not None else {})
 
     @app.get("/api/state")

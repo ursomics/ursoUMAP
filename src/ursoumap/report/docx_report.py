@@ -62,7 +62,8 @@ def build(p, figure_ids, options=None, out=None, log=None):
             pass
     for r_ in h.runs:
         r_.font.color.rgb = RGBColor(0, 0, 0); r_.font.name = "Arial"
-    sub = o["subtitle"] or (f"{a.n_obs:,} cells · {a.n_vars:,} genes" + (f" · {a.obs[_ck(a)].nunique()} clusters" if _ck(a) in a.obs else ""))
+    from . import report_defaults
+    sub = o["subtitle"] or report_defaults(p)["subtitle"]
     muted(sub, 11)
     muted((o["author"] + " · " if o["author"] else "") + time.strftime("%d %B %Y") + (f" · subset {p.branch}" if p.branch else ""), 10)
     if o["summary_slide"]:
