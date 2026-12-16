@@ -104,13 +104,13 @@ STEPS = [
                "(where adding a PC explains less than 0.1% more variance, or 90% of cumulative variance in the top 50) but you decide. "
                "UMAP is a 2-D picture of the neighbor graph, for looking at the data. Clusters that are near each other are similar, but "
                "distances between far-apart clusters and cluster sizes in UMAP should not be read literally. PaCMAP and TriMAP are alternative "
-               "2-D pictures that keep the overall layout (which groups are far apart) better than UMAP.",
+               "2-D embeddings that keep the overall layout (which groups are far apart) better than UMAP.",
          fields=[
              F(key="scale", label="Scale genes (unit variance, clip at 10)", type="bool", default=True,
                help="Same as Seurat ScaleData. Done on the variable genes only, on a copy, so the data in X stays as it is."),
              F(key="n_pcs_compute", label="PCs to compute", type="int", default=50, min=10, max=200),
              F(key="n_pcs", label="PCs to use", type="int", default=0, min=0, max=200, help="0 = use the suggested number (shown after the first run)."),
-             F(key="basis", label="Basis for neighbors and the 2-D picture", type="choice", default="pca",
+             F(key="basis", label="Basis for neighbors and the 2-D embedding", type="choice", default="pca",
                choices=ch(("pca", "PCA (default)"), ("scvi", "scVI latent space (deep learning on the counts)")),
                help="PCA is the standard. scVI learns a latent space from the raw counts (slower; GPU or Apple Silicon helps) and can correct a "
                     "batch column as it goes. PCA is still computed for the elbow plot and for integration in step 7."),
@@ -121,10 +121,13 @@ STEPS = [
              F(key="basis_epochs", label="scVI max epochs", type="int", default=0, min=0, max=1000, when={"basis": ["scvi"]},
                help="0 = scvi-tools picks (about 400 for 10,000 cells, fewer for more)."),
              F(key="n_neighbors", label="Neighbors", type="int", default=15, min=2, max=200, help="More neighbors = more global structure, smoother UMAP."),
-             F(key="embedding", label="2-D picture", type="choice", default="umap",
-               choices=ch(("umap", "UMAP (default)"), ("pacmap", "PaCMAP (keeps global layout better)"), ("trimap", "TriMAP (global layout, triplets)")),
-               help="Every UMAP figure afterwards (clusters, markers, Plot studio) uses this picture; axes are labelled with the method. "
-                    "Clustering is the same either way: it uses the neighbor graph, not the picture."),
+             F(key="embedding", label="2-D embedding", type="choice", default="umap",
+               choices=ch(("umap", "UMAP (default)"), ("pacmap", "PaCMAP (keeps the global layout better)"), ("trimap", "TriMAP (global structure, a bit slower)")),
+               help="UMAP: the standard; shows local clusters well, but distances between far-apart groups mean little. "
+                    "PaCMAP: keeps the layout between groups (which are near, which are far) better than UMAP, at about the same speed. "
+                    "TriMAP: also puts global structure first, using triplets of cells; a bit slower. "
+                    "Every figure afterwards (clusters, markers, Plot studio) uses this embedding, with axes named after it. "
+                    "Clustering does not change: it uses the neighbor graph, not the 2-D embedding."),
              F(key="min_dist", label="UMAP min_dist", type="float", default=0.3, min=0.0, max=1.0, step=0.05, when={"embedding": ["umap"]}, help="Smaller = tighter clumps."),
              F(key="spread", label="UMAP spread", type="float", default=1.0, min=0.1, max=5.0, step=0.1, when={"embedding": ["umap"]}),
              F(key="seed", label="Random seed", type="int", default=0, min=0, max=999999),
