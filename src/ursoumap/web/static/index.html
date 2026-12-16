@@ -283,7 +283,7 @@ const stepIdx=()=>Object.fromEntries(ST.steps.map((s,i)=>[s.key,i]));
 function stepNav(){   // ← previous / next → at the bottom of every page except Plot studio (it has its own Back button)
   const P=PAGES(),i=P.findIndex(x=>x.key===CUR),pv=P[i-1],nx=P[i+1],el=$('#stepNav');
   if(CUR==='plots'){el.innerHTML='';return}
-  el.innerHTML=(pv?`<button class="btn" data-go="${pv.key}" title="Previous step">←&ensp;${pv.n}. ${esc(pv.title)}</button>`:'<span></span>')+(nx?`<button class="btn pri" data-go="${nx.key}" title="Next step">Next: ${nx.n}. ${esc(nx.title)}&ensp;→</button>`:'');
+  el.innerHTML=(pv?`<button class="btn" data-go="${pv.key}" title="Previous step">←&ensp;${pv.n}. ${esc(pv.title)}</button>`:'<span></span>')+(nx?`<button class="btn" data-go="${nx.key}" title="Next step">Next: ${nx.n}. ${esc(nx.title)}&ensp;→</button>`:'');
   el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go))}
 function render(){const m=$('#main');const s=ST.steps.find(x=>x.key===CUR);
   if(s)return renderStep(m,s);if(CUR==='plots')return renderStudio(m);if(CUR==='report')return renderReport(m);if(CUR==='subset')return renderSubset(m)}

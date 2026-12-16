@@ -829,7 +829,7 @@ class Main(QMainWindow):
         h.addStretch(1)
         if i + 1 < len(PAGES):
             nx = PAGES[i + 1]; b = scaled(QPushButton(f"Next: {nx['n']}. {nx['title']}  →".replace('&', '&&')), 1.0, True)
-            b.setObjectName("primary"); b.setToolTip("Next step"); b.clicked.connect(lambda: self.go(nx["key"])); h.addWidget(b)
+            b.setToolTip("Next step"); b.clicked.connect(lambda: self.go(nx["key"])); h.addWidget(b)
         return bar
 
     # ------------------------------------------------------------ background tasks
