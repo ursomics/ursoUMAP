@@ -139,6 +139,7 @@ table.t td.num{text-align:right;font-variant-numeric:tabular-nums}
 .fld label.f{margin:0}.fld .h{color:var(--mute);font-size:calc(12px * var(--k));margin-top:3px}
 .fld .chk{display:flex;align-items:center;gap:10px;font-weight:600;font-size:calc(13px * var(--k));margin-top:14px}
 .multi{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:6px;margin-top:6px}.multi label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-weight:400;font-size:calc(12.5px * var(--k));cursor:pointer;background:var(--bg)}
+.mhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.msel{display:inline-flex;gap:6px}.msel .btn.sm{padding:2px 10px;min-height:0;font-size:calc(12px * var(--k));font-weight:400}
 .multi label.on{border-color:var(--accent);background:var(--chip)}.multi input{width:18px!important;height:18px!important;min-width:18px}
 .studio{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;align-items:start}
 .studio .ctl{position:sticky;top:10px;max-height:calc(100vh - 30px);overflow:auto;padding-right:4px}
@@ -300,13 +301,14 @@ function aboutHTML(s){   // input → action → output with this project's numb
     <div class="ab-txt"><p><em>Why</em>${esc(a.why||'')}</p><p><em>What it does</em>${esc(a.does||'')}</p><p><em>What to check</em>${esc(a.check||'')}</p>
     <details class="ab-more"><summary>More detail</summary><div>${esc(s.intro||'')}</div></details></div></div></details>`}
 document.addEventListener('toggle',e=>{const d=e.target;if(d.matches&&d.matches('details.about'))localStorage.setItem('um-about-folded',d.open?'0':'1')},true);
+function multiAll(id,on){document.querySelectorAll(`#${id} input`).forEach(x=>{if(x.checked!==on){x.checked=on;x.dispatchEvent(new Event('change'))}})}
 function fieldHTML(stepKey,f,v){
   const id=`f_${stepKey}_${f.key}`,h=f.help?`<div class="h">${esc(f.help)}</div>`:'';
   const w=f.when?` data-when='${JSON.stringify(f.when)}'`:'';
   if(f.type==='bool')return `<div class="fld"${w}><label class="chk"><input type="checkbox" id="${id}" ${v?'checked':''}>${esc(f.label)}</label>${h}</div>`;
   let inp;
   if(f.type==='choice')inp=`<select id="${id}">${f.choices.map(c=>`<option value="${esc(c[0])}" ${String(c[0])===String(v)?'selected':''}>${esc(c[1])}</option>`).join('')}</select>`;
-  else if(f.type==='choice_multi')return `<div class="fld full"${w}><label class="f">${esc(f.label)}</label><div class="multi" id="${id}">${f.choices.map(c=>`<label class="${(v||[]).includes(c[0])?'on':''}"><input type="checkbox" value="${esc(c[0])}" ${(v||[]).includes(c[0])?'checked':''}>${esc(c[1])}</label>`).join('')}</div>${h}</div>`;
+  else if(f.type==='choice_multi')return `<div class="fld full"${w}><div class="mhead"><label class="f">${esc(f.label)}</label>${f.choices.length>3?`<span class="msel"><button type="button" class="btn sm" onclick="multiAll('${id}',true)">Select all</button><button type="button" class="btn sm" onclick="multiAll('${id}',false)">Clear</button></span>`:''}</div><div class="multi" id="${id}">${f.choices.map(c=>`<label class="${(v||[]).includes(c[0])?'on':''}"><input type="checkbox" value="${esc(c[0])}" ${(v||[]).includes(c[0])?'checked':''}>${esc(c[1])}</label>`).join('')}</div>${h}</div>`;
   else if(f.type==='obs')inp=`<select id="${id}">${obsOpts(v,true,true)}</select>`;
   else if(f.type==='int'||f.type==='float')inp=`<input type="number" id="${id}" value="${v}" ${f.min!=null?`min="${f.min}"`:''} ${f.max!=null?`max="${f.max}"`:''} step="${f.step||(f.type==='int'?1:'any')}">`;
   else if(f.type==='color')inp=`<input type="color" id="${id}" value="${esc(v)}" style="height:34px;padding:2px">`;

@@ -290,6 +290,13 @@ class Form(QWidget):
                         cb = QCheckBox(txt); cb.setProperty("val", k); cb.setChecked(k in (val or [])); cb.toggled.connect(self.changed)
                         gl.addWidget(cb, i // per, i % per); w.boxes.append(cb)
                     gl.setColumnStretch(per, 1)
+                    if len(f["choices"]) > 3:   # Select all / Clear next to the heading
+                        v.removeWidget(lab); head = QHBoxLayout(); head.setSpacing(8); head.addWidget(lab)
+                        for txt_, on_ in (("Select all", True), ("Clear", False)):
+                            b_ = QPushButton(txt_); b_.setProperty("flat_small", True); scaled(b_, 0.85)
+                            b_.clicked.connect(lambda _=False, bx=w.boxes, on=on_: [c.setChecked(on) for c in bx])
+                            head.addWidget(b_)
+                        head.addStretch(1); v.insertLayout(0, head)
                 elif t == "obs":
                     w = QComboBox(); w.setEditable(True); w.addItem("")
                     for o in obs_cols():

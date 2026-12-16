@@ -146,7 +146,7 @@ STEPS = [
                "for batch removal and for keeping biology, and recommends the best overall.",
          fields=[
              F(key="batch_key", label="Batch column", type="obs", default="", help="Usually sample, donor or sequencing run. Empty = the sample column."),
-             F(key="methods", label="Methods", type="choice_multi", default=["harmony"],
+             F(key="methods", label="Methods (multiple selection)", type="choice_multi", default=["harmony"],
                choices=ch(("harmony", "Harmony (default: fast, CPU)"), ("scvi", "scVI (complex batches; deep learning, GPU or Apple Silicon recommended)"),
                           ("scanvi", "scANVI (scVI plus your cell labels; only with a label column)"), ("scanorama", "Scanorama (Python)"),
                           ("fastmnn", "FastMNN (R, batchelor)"), ("seurat_rpca", "Seurat RPCA (R; fast, for large data)"),
