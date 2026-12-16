@@ -91,6 +91,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -115,7 +116,8 @@ jobs:
       - name: Self-test (demo run with the built app)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath dist\app\ursoUMAP\ursoUMAP.exe -ArgumentList "--selftest","$env:RUNNER_TEMP\selftest" -Wait -PassThru
+          $p = Start-Process -FilePath dist\app\ursoUMAP\ursoUMAP.exe -ArgumentList "--selftest","$env:RUNNER_TEMP\selftest" -PassThru
+          if (-not $p.WaitForExit(1200000)) { $p.Kill(); throw "self-test did not finish in 20 minutes" }
           if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
           if (-not (Get-ChildItem -Recurse "$env:RUNNER_TEMP\selftest" -Filter *.pptx)) { throw "self-test made no report" }
       - uses: actions/upload-artifact@v4

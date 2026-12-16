@@ -11,10 +11,16 @@ Set-Location $Root
 $Ver = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
 Write-Host "==> Installing build tools" -ForegroundColor Cyan
 python -m pip install -q --upgrade "pyinstaller>=6" "PySide6>=6.6"
+if ($LASTEXITCODE) { throw "pip failed" }
+# harmonypy 2.x ships no Windows wheel and its C++ does not build with MSVC: take the newest ready-made one
+python -m pip install -q --only-binary=harmonypy harmonypy
+if ($LASTEXITCODE) { throw "pip failed" }
 python -m pip install -q -e ".[scib]"
+if ($LASTEXITCODE) { throw "pip failed" }
 Write-Host "==> Building ursoUMAP.exe (PyInstaller)" -ForegroundColor Cyan
 Remove-Item -Recurse -Force build\app, dist\app -ErrorAction SilentlyContinue
 python packaging\pyinstaller_build.py
+if ($LASTEXITCODE) { throw "PyInstaller failed" }
 $Exe = "dist\app\ursoUMAP\ursoUMAP.exe"
 if ($env:URSO_SIGN_PFX) {
   Write-Host "==> Signing" -ForegroundColor Cyan
