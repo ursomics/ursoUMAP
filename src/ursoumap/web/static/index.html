@@ -239,7 +239,7 @@ main{max-width:1200px}
 <div id="sideGrip" title="Drag to change the menu width (double-click to reset)"></div>
 <aside class="side">
   <div class="brand"><img class="logo" src="/logo.png" alt="ursoUMAP logo"><div><b>urso<span>UMAP</span></b><small>.h5ad / .rds &rarr; clusters &amp; report</small></div></div>
-  <div class="branchbox hide" id="branchBox">Branch<select id="branchSel"></select></div>
+  <div class="branchbox hide" id="branchBox">Subset<select id="branchSel"></select></div>
   <div id="nav"></div>
   <button class="btn pri" id="runAllBtn" title="Run every step that has not been run yet (or is out of date)">&#9654;&ensp;Run remaining steps</button>
   <div class="sys"><div class="fsz" id="fsz" title="Text size"><button data-fs="normal" title="Normal text">A</button><button data-fs="large" title="Large text (default)">A</button><button data-fs="larger" title="Larger text">A</button></div><div class="theme" id="theme"><button data-th="light">☀︎ Light</button><button data-th="system">Auto</button><button data-th="dark">☾ Dark</button></div><h4>Packages in this machine</h4><div class="hint" style="font-size:calc(11.5px * var(--k));margin:-2px 0 8px;line-height:1.35">Add-on software ursoUMAP uses. Green = installed and ready. Red = not installed; you only need it for the option it belongs to. Hover a name to see which step uses it.</div><div id="sysList"></div><div class="pkgrep"><button class="btn sm" id="pkgRepBtn" title="Word or PDF file in sessionInfo style: OS, Python and R versions, the packages this analysis used with their versions, and the methods and settings of this project">Package report</button><select id="pkgRepFmt" title="File type"><option value="docx">DOCX</option><option value="pdf">PDF</option></select></div><div class="copy">© 2026 J. Ursus (@ursomics)</div></div>
@@ -277,11 +277,11 @@ function navRender(){
     return `<button data-s="${s.key}" class="${cls}"><span class="n">${s.n}</span><span><span class="t">${esc(s.title)}</span><span class="s">${esc(sub)}</span></span></button>`}).join('');
   $$('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.s));
   const br=PJ.branches||[];$('#branchBox').classList.toggle('hide',!br.length&&!PJ.branch);
-  $('#branchSel').innerHTML=`<option value="">main project</option>`+br.map(b=>`<option ${PJ.branch===b?'selected':''}>${esc(b)}</option>`).join('');
+  $('#branchSel').innerHTML=`<option value="">main project (all cells)</option>`+br.map(b=>`<option ${PJ.branch===b?'selected':''}>${esc(b)}</option>`).join('');
 }
-function subFor(s){if(s.key==='plots')return `${(PJ.figures||[]).length} figures saved`;if(s.key==='report')return (PJ.reports||[]).length?`${PJ.reports.length} report(s)`:'PPTX, tables, objects';if(s.key==='subset')return PJ.branch?`in branch ${PJ.branch}`:`${(PJ.branches||[]).length} branches`;return s.sub}
+function subFor(s){if(s.key==='plots')return `${(PJ.figures||[]).length} figures saved`;if(s.key==='report')return (PJ.reports||[]).length?`${PJ.reports.length} report(s)`:'PPTX, tables, objects';if(s.key==='subset')return PJ.branch?`in subset ${PJ.branch}`:`${(PJ.branches||[]).length} branches`;return s.sub}
 function go(k){if(CUR==='plots'&&k!=='plots')keepStudioEdit();
-  if(k==='plots'&&CUR!=='plots'){STUDIO_FROM=CUR;HIST=[];REDO=[];EDIT_ORIGIN=PENDING_ORIGIN}PENDING_ORIGIN=null;CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Branch ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();stepNav();window.scrollTo(0,0)}
+  if(k==='plots'&&CUR!=='plots'){STUDIO_FROM=CUR;HIST=[];REDO=[];EDIT_ORIGIN=PENDING_ORIGIN}PENDING_ORIGIN=null;CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Subset ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();stepNav();window.scrollTo(0,0)}
 const stepIdx=()=>Object.fromEntries(ST.steps.map((s,i)=>[s.key,i]));
 function stepNav(){   // ← previous / next → at the bottom of every page except Plot studio (it has its own Back button)
   const P=PAGES(),i=P.findIndex(x=>x.key===CUR),pv=P[i-1],nx=P[i+1],el=$('#stepNav');
@@ -701,27 +701,31 @@ function renderReport(m){
 function renderSubset(m){
   if(!PJ.has_data||!(PJ.obs||[]).length){m.innerHTML='<div class="card"><p class="d">Run clustering first.</p></div>';return}
   const br=PJ.branches||[];
-  m.innerHTML=`<div class="card"><h2>${PJ.branch?`You are in branch <b>${esc(PJ.branch)}</b>`:'Branches'}</h2><p class="d">A branch is a subset of cells (for example all T cells) analysed again from normalization: new variable genes, PCA, integration and clustering. It lives in <code>branches/&lt;name&gt;</code> of the main project, with its own figures, tables and report.</p>
-   <div class="row">${br.map(b=>`<button class="btn ${PJ.branch===b?'pri':''}" data-br="${esc(b)}">${esc(b)}</button>`).join('')}<button class="btn ${PJ.branch?'':'pri'}" data-br="">main project</button></div>
-   ${PJ.branch?`<div class="row" style="margin-top:12px"><label class="f" style="flex:1">Write this branch's labels back to the main project<select id="wbCol">${obsOpts(Object.keys(PJ.labels||{}).pop()||CK(),true,false)}</select></label><label class="f" style="flex:1">as column<input type="text" id="wbNew" placeholder="e.g. cell_type_fine"></label><button class="btn" id="wbGo" style="align-self:end">Write back</button></div>`:''}</div>
-  <div class="card"><h2>New branch</h2>${hlp('new_branch')}<div class="grid"><label class="f">Name<input type="text" id="sbName" placeholder="e.g. T_cells"></label><label class="f">Pick groups from<select id="sbGb">${obsOpts(Object.keys(PJ.labels||{}).pop()||CK(),true,false)}</select></label></div>
+  m.innerHTML=`<div class="card"><h2>${PJ.branch?`You are in subset <b>${esc(PJ.branch)}</b>`:'Subsets'}</h2><p class="d">A subset is a group of cells (for example all T cells) analysed again from normalization: new variable genes, PCA, integration and clustering. It lives in <code>branches/&lt;name&gt;</code> of the main project, with its own figures, tables and report. Click a name to switch to it.</p>
+   <div class="row">${br.map(b=>`<button class="btn ${PJ.branch===b?'pri':''}" data-br="${esc(b)}">${esc(b)}</button>`).join('')}<button class="btn ${PJ.branch?'':'pri'}" data-br="">main project (all cells)</button></div>
+   ${PJ.branch?`<div class="row" style="margin-top:12px;align-items:end"><label class="f" style="flex:1">Save this subset as<input type="text" id="saName" value="${esc(PJ.branch)}"></label><label class="f"><span>&nbsp;</span><select id="saFmt"><option value="h5ad">.h5ad (Scanpy)</option><option value="rds">.rds (Seurat)</option></select></label><button class="btn" id="saGo">Save file</button></div><div class="hint">Saved in this subset's folder. .rds needs R with Seurat.</div>`:''}
+   ${PJ.branch?`<div class="row" style="margin-top:12px"><label class="f" style="flex:1">Write this subset's labels back to the main project<select id="wbCol">${obsOpts(Object.keys(PJ.labels||{}).pop()||CK(),true,false)}</select></label><label class="f" style="flex:1">as column<input type="text" id="wbNew" placeholder="e.g. cell_type_fine"></label><button class="btn" id="wbGo" style="align-self:end">Write back</button></div>`:''}</div>
+  <div class="card"><h2>New subset</h2>${hlp('new_branch')}<div class="grid"><label class="f">Subset name <span style="color:var(--accent)">*</span><input type="text" id="sbName" placeholder="Required, e.g. T_cells" required><span class="hint" id="sbNameHint">Required: name the subset to create it.</span></label><label class="f">Pick groups from<select id="sbGb">${obsOpts(Object.keys(PJ.labels||{}).pop()||CK(),true,false)}</select></label></div>
    <div class="multi" id="sbGroups" style="margin-top:10px"></div>
    <details style="margin-top:10px"><summary>…or write a rule</summary><input type="text" id="sbQuery" placeholder="e.g. cell_type == 'T cells' and pct_counts_mt < 10"><div class="hint">Any pandas query on the cell metadata. Used instead of the ticked groups when filled in.</div></details>
    <details style="margin-top:10px" id="lassoBox"><summary>…or draw around cells (lasso)</summary><div class="hint">Drag around cells on the UMAP. Hold Shift to add another area. <span id="lassoN"></span> <button class="btn sm" id="lassoClear">Clear</button></div><canvas id="lasso" width="1000" height="560"></canvas></details>
-   <div class="runbar"><button class="btn pri" id="sbGo">Create branch</button><label class="opt"><input type="checkbox" id="sbRun" checked><div><b>Run normalize → markers on it now</b><span>With the main project's settings. Change them per step afterwards.</span></div></label></div></div>`;
+   <div class="runbar"><button class="btn pri" id="sbGo" disabled>Create and recluster</button><label class="opt"><input type="checkbox" id="sbRun" checked><div><b>Recluster now (one click)</b><span>Runs normalize, variable genes, PCA &amp; UMAP, integration, clustering and markers on the subset with the main project's settings. Untick to only create it and run the steps yourself.</span></div></label></div></div>`;
   $$('[data-br]').forEach(b=>b.onclick=()=>switchBranch(b.dataset.br));
   const grp=async()=>{const cats=(await jget('/api/obs/'+encodeURIComponent($('#sbGb').value))).categories;$('#sbGroups').innerHTML=cats.map(c=>`<label><input type="checkbox" value="${esc(c.name)}">${esc(c.name)} <span class="hint">(${c.n.toLocaleString()})</span></label>`).join('');$$('#sbGroups input').forEach(el=>el.onchange=()=>el.parentElement.classList.toggle('on',el.checked))};
   $('#sbGb').onchange=grp;grp();
   let LS=null;$('#lassoBox').addEventListener('toggle',async()=>{if($('#lassoBox').open&&!LS)LS=await lasso($('#lasso'),$('#sbGb').value)});
   $('#lassoClear').onclick=()=>LS&&LS.clear();
-  $('#sbGo').onclick=async()=>{const name=$('#sbName').value.trim();if(!name)return toast('Give the branch a name',1);
+  const sbOk=()=>{const ok=!!$('#sbName').value.trim();$('#sbGo').disabled=!ok;$('#sbNameHint').style.visibility=ok?'hidden':'visible';$('#sbGo').textContent=$('#sbRun').checked?'Create and recluster':'Create subset'};
+  $('#sbName').oninput=sbOk;$('#sbRun').onchange=sbOk;sbOk();
+  if($('#saGo'))$('#saGo').onclick=async()=>{const name=$('#saName').value.trim();if(!name)return toast('Give the file a name',1);try{const r=await jpost('/api/save_as',{name,fmt:$('#saFmt').value});follow(r.job,()=>toast(`Saved ${name}.${$('#saFmt').value}`))}catch(e){toast(e.message,1)}};
+  $('#sbGo').onclick=async()=>{const name=$('#sbName').value.trim();if(!name)return toast('Give the subset a name',1);
     const body={name,groupby:$('#sbGb').value,groups:$$('#sbGroups input:checked').map(x=>x.value),query:$('#sbQuery').value.trim()};
     if(LS&&LS.cells().length&&!body.query&&!body.groups.length)body.cells=LS.cells();
-    try{PJ=await jpost('/api/subset',body);toast(`Branch ${name}: ${PJ.n_cells.toLocaleString()} cells`);
+    try{PJ=await jpost('/api/subset',body);toast(`Subset ${name}: ${PJ.n_cells.toLocaleString()} cells`);
       if($('#sbRun').checked){const r=await jpost('/api/run',{step:'all',only_missing:true});follow(r.job,()=>go('cluster'))}else go('normalize')}catch(e){toast(e.message,1)}};
   if($('#wbGo'))$('#wbGo').onclick=async()=>{try{const r=await jpost('/api/writeback',{column:$('#wbCol').value,new_column:$('#wbNew').value.trim()});toast(`Written to '${r.column}' in the main project`)}catch(e){toast(e.message,1)}};
 }
-async function switchBranch(name){try{PJ=await jpost('/api/branch',{name});STYLE=null;REPORT_SEL=null;toast(name?`Branch ${name}`:'Main project');go(CUR)}catch(e){toast(e.message,1)}}
+async function switchBranch(name){try{PJ=await jpost('/api/branch',{name});STYLE=null;REPORT_SEL=null;toast(name?`Subset ${name}`:'Main project');go(CUR)}catch(e){toast(e.message,1)}}
 $('#branchSel').onchange=()=>switchBranch($('#branchSel').value);
 async function lasso(cv,color){const d=await jget('/api/embedding?basis=X_umap&color='+encodeURIComponent(color));const ctx=cv.getContext('2d');
   const W=cv.width,H=cv.height,pad=20;const xs=d.x,ys=d.y;const mnx=Math.min(...xs),mxx=Math.max(...xs),mny=Math.min(...ys),mxy=Math.max(...ys);

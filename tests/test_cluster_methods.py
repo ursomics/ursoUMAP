@@ -73,3 +73,11 @@ def test_use_resolution_web(reduced):
     j = c.post("/api/use_resolution", json={"resolution": 0.6}).get_json()
     assert j["done"]["cluster"]["resolution"] == 0.6 and j["params"]["cluster"]["resolution"] == 0.6
     assert c.post("/api/use_resolution", json={"resolution": "x"}).status_code == 400
+
+
+def test_save_as_file(reduced):
+    f = reduced.save_as("my subset", "h5ad")
+    assert f.exists() and f.suffix == ".h5ad" and f.parent == reduced.outdir
+    import pytest
+    with pytest.raises(ValueError):
+        reduced.save_as("", "h5ad")

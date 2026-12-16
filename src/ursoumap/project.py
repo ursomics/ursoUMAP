@@ -252,6 +252,35 @@ class Project:
             self.done[step]["save_error"] = f"{type(e).__name__}: {e}"
             self.log(f"✗ Could not save {out.name}: {type(e).__name__}: {e}")
 
+    def save_as(self, name, fmt="h5ad"):
+        """Write the current data (main project or a subset) to <outdir>/<name>.h5ad or .rds. Returns the file."""
+        if self.adata is None:
+            raise RuntimeError("Nothing to save yet.")
+        if fmt not in ("h5ad", "rds"):
+            raise ValueError("Choose .h5ad or .rds.")
+        raw = str(name or "").strip().removesuffix("." + fmt)
+        if not raw:
+            raise ValueError("Give the file a name.")
+        stem = slug(raw)
+        out = self.outdir / f"{stem}.{fmt}"
+        tmp = out.with_name(out.stem + ".saving." + fmt)
+        self.log(f"Saving as {out.name}")
+        try:
+            if fmt == "h5ad":
+                a = self.adata.copy()
+                for k in list(a.uns):
+                    if k.startswith("_"):
+                        del a.uns[k]
+                a.write_h5ad(str(tmp), compression="gzip")
+            else:
+                from .io import write_rds
+                write_rds(self.adata, tmp, self.outdir, log=self.log)
+            tmp.replace(out)
+        finally:
+            tmp.unlink(missing_ok=True)
+        self.log(f"✓ Saved {out}")
+        return out
+
     def run_all(self, steps=None):
         for s in steps or S.STEP_KEYS:
             if s == "integrate" and not self._has_batches():

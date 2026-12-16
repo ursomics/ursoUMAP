@@ -437,6 +437,17 @@ def create_app(token: str | None = None) -> Flask:
         j = start_job(f"Package report (.{fmt})", lambda: build(p, fmt, only_used=only_used), p)
         return jsonify(job=j.id)
 
+    @app.post("/api/save_as")
+    def save_as():
+        """Save the current data (main project or subset) under a file name you choose. Body {name, fmt: "h5ad" | "rds"}."""
+        d = request.get_json() or {}
+        p = P()
+        name, fmt = (d.get("name") or "").strip(), d.get("fmt") or "h5ad"
+        if not name or fmt not in ("h5ad", "rds"):
+            return err("Give a file name and choose .h5ad or .rds.")
+        j = start_job(f"Save as {name}.{fmt}", lambda: str(p.save_as(name, fmt).relative_to(p.outdir)), p)
+        return jsonify(job=j.id)
+
     @app.post("/api/export")
     def export():
         from ..cli import _export

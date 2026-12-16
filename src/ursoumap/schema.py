@@ -226,7 +226,7 @@ STEP = {s["key"]: s for s in STEPS}
 
 # pages after the analysis steps (no fields of their own here)
 EXTRA_PAGES = [
-    dict(key="subset", n=10, title="Subset & recluster", sub="Branches"),
+    dict(key="subset", n=10, title="Subset & recluster", sub="Subsets"),
     dict(key="plots", n=11, title="Plot studio", sub="Figures, colors, export"),
     dict(key="report", n=12, title="Report & export", sub="PPTX, tables, objects"),
 ]
@@ -546,6 +546,6 @@ SECTION_HELP = {
     "Axes": "Title, axis labels and tick labels: tick to show or hide each one, and type your own text (empty = automatic).",
     "Labels": "Legend and the labels drawn on the plot.",
     "report_options": "Text and extra slides of the PowerPoint. Leave the title empty to use the project name.",
-    "new_branch": "Pick the groups of cells to keep (for example every T-cell cluster). The branch gets its own folder inside this "
+    "new_branch": "Pick the groups of cells to keep (for example every T-cell cluster). The subset gets its own folder inside this "
                   "project and is analysed again from normalization, so its clusters are finer.",
 }

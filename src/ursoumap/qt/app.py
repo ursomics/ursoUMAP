@@ -451,7 +451,7 @@ class Main(QMainWindow):
             logo.setPixmap(pm.scaled(34, 34, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         br.addWidget(logo); t = QLabel(f"<b>urso</b><b style='color:{ACCENT}'>UMAP</b><br><span style='color:gray'>.h5ad / .rds → clusters &amp; report</span>"); t.setWordWrap(True)
         scaled(t, 1.15); br.addWidget(t, 1); sv.addLayout(br)
-        self.branch_box = QComboBox(); self.branch_box.setToolTip("Main project or one of its branches (Subset & recluster)")
+        self.branch_box = QComboBox(); self.branch_box.setToolTip("Main project or one of its subsets (Subset & recluster)")
         self.branch_box.activated.connect(lambda i: self.switch_branch(self.branch_box.itemData(i))); sv.addWidget(self.branch_box); self.branch_box.hide()
         self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setFocusPolicy(Qt.NoFocus)
         self.nav.setItemDelegate(NavDelegate(self.nav)); self.nav.setMouseTracking(True); self.nav.setUniformItemSizes(False)
@@ -718,7 +718,7 @@ class Main(QMainWindow):
                 state = "stale" if x.get("stale") else "done" if (x.get("done") or x.get("skipped")) else ""
             else:
                 sub = {"plots": f"{len(self.p.figures)} figures saved", "report": "PPTX, tables, objects",
-                       "subset": f"branch {self.p.branch}" if self.p.branch else f"{len(self.root.branches)} branch" + ("" if len(self.root.branches) == 1 else "es")}[k]; state = ""
+                       "subset": f"subset {self.p.branch}" if self.p.branch else f"{len(self.root.branches)} subset" + ("" if len(self.root.branches) == 1 else "s")}[k]; state = ""
             sub = sub if len(sub) < 70 else sub[:68] + "…"
             it = self.nav.item(i); it.setData(NAV_SUB, sub); it.setData(NAV_STATE, state)
         self._fit_nav(); QTimer.singleShot(0, self._fit_nav)   # again once the sidebar width has settled
@@ -800,9 +800,9 @@ class Main(QMainWindow):
         self.nav.scrollToTop(); self.nav.doItemsLayout()
         last = self.nav.visualItemRect(self.nav.item(self.nav.count() - 1))
         self.nav.setFixedHeight(last.bottom() + 2 * self.nav.frameWidth() + 6)
-        self.branch_box.clear(); self.branch_box.addItem("main project", "")
+        self.branch_box.clear(); self.branch_box.addItem("main project (all cells)", "")
         for b in self.root.branches:
-            self.branch_box.addItem(f"branch: {b}", b)
+            self.branch_box.addItem(f"subset: {b}", b)
         self.branch_box.setCurrentIndex(max(0, self.branch_box.findData(self.p.branch or "")))
         self.branch_box.setVisible(bool(self.root.branches))
         self.setWindowTitle(f"ursoUMAP — {self.p.name}" + (f"  [{self.p.outdir}]" if self.p.adata is not None else ""))
@@ -828,7 +828,7 @@ class Main(QMainWindow):
             self.nav.blockSignals(True); self.nav.setCurrentRow(i); self.nav.blockSignals(False)
         old = self.stack.currentWidget()
         pg = PAGES[i]
-        w = self.page(pg["title"], (f"Branch {self.p.branch} · " if self.p.branch else "") + pg["sub"])
+        w = self.page(pg["title"], (f"Subset {self.p.branch} · " if self.p.branch else "") + pg["sub"])
         if key in S.STEP:
             self._page_step(w.body, S.STEP[key])
         else:
@@ -976,7 +976,7 @@ class Main(QMainWindow):
             if not name:
                 self.root = p
             self.style = copy.deepcopy(p.style); self.report_sel = None; self.go(self.cur)
-        self.task(f"Switch to {'branch ' + name if name else 'main project'}", load, done)
+        self.task(f"Switch to {'subset ' + name if name else 'main project'}", load, done)
 
     # ------------------------------------------------------------ step pages
     # ------------------------------------------------------------ package report (sessionInfo style)
@@ -1888,15 +1888,24 @@ class Main(QMainWindow):
         p = self.p
         if p.adata is None or clusters_key(p.adata) not in p.adata.obs:
             v.addWidget(dim("Run clustering first.")); return
-        c, cv = card(f"You are in branch {p.branch}" if p.branch else "Branches",
-                     "A branch is a subset of cells (for example all T cells) analysed again from normalization: new variable genes, PCA, integration "
-                     "and clustering. It lives in branches/<name> of the main project, with its own figures, tables and report.")
+        c, cv = card(f"You are in subset {p.branch}" if p.branch else "Subsets",
+                     "A subset is a group of cells (for example all T cells) analysed again from normalization: new variable genes, PCA, integration "
+                     "and clustering. It lives in branches/<name> of the main project, with its own figures, tables and report. Click a name to switch to it.")
         row = QHBoxLayout()
         for b in [""] + self.root.branches:
-            bt = primary(b or "main project") if (b or None) == p.branch else QPushButton(b or "main project")
+            bt = primary(b or "main project (all cells)") if (b or None) == p.branch else QPushButton(b or "main project (all cells)")
             bt.clicked.connect(lambda _=False, b=b: self.switch_branch(b)); row.addWidget(bt)
         row.addStretch(1); cv.addLayout(row)
         if p.branch:
+            row = QHBoxLayout(); sn = QLineEdit(p.branch); sf = QComboBox(); sf.addItem(".h5ad (Scanpy)", "h5ad"); sf.addItem(".rds (Seurat)", "rds")
+            sbt = QPushButton("Save file"); sbt.setToolTip("Saved in this subset's folder. .rds needs R with Seurat.")
+            def save_as():
+                nm_, fm_ = sn.text().strip(), sf.currentData()
+                if not nm_:
+                    QMessageBox.information(self, "Save subset", "Give the file a name."); return
+                self.task(f"Save as {nm_}.{fm_}", lambda: p.save_as(nm_, fm_), lambda f: self.status.showMessage(f"Saved {f}", 10000))
+            sbt.clicked.connect(save_as)
+            row.addWidget(QLabel("Save this subset as")); row.addWidget(sn, 1); row.addWidget(sf); row.addWidget(sbt); cv.addLayout(row)
             row = QHBoxLayout(); wc = QComboBox(); wc.addItems(self.obs_cols()); wc.setCurrentText(list(p.labels)[-1] if p.labels else clusters_key(p.adata))
             wn = QLineEdit(); wn.setPlaceholderText("new column in the main project, e.g. cell_type_fine")
             wb = QPushButton("Write back to main project")
@@ -1907,10 +1916,10 @@ class Main(QMainWindow):
                 self.task("Write labels back", job, lambda col: self.status.showMessage(f"Written to '{col}' in the main project", 8000))
             wb.clicked.connect(wback); row.addWidget(QLabel("Labels")); row.addWidget(wc); row.addWidget(wn, 1); row.addWidget(wb); cv.addLayout(row)
         v.addWidget(c)
-        c, cv = card("New branch", S.SECTION_HELP["new_branch"])
-        row = QHBoxLayout(); name = QLineEdit(); name.setPlaceholderText("e.g. T_cells"); gb = QComboBox(); gb.addItems(self.obs_cols())
+        c, cv = card("New subset", S.SECTION_HELP["new_branch"])
+        row = QHBoxLayout(); name = QLineEdit(); name.setPlaceholderText("Required, e.g. T_cells"); gb = QComboBox(); gb.addItems(self.obs_cols())
         gb.setCurrentText(list(p.labels)[-1] if p.labels else clusters_key(p.adata))
-        row.addWidget(QLabel("Name")); row.addWidget(name, 1); row.addWidget(QLabel("Pick groups from")); row.addWidget(gb, 1); cv.addLayout(row)
+        row.addWidget(QLabel(f"Subset name <span style='color:{ACCENT}'>*</span>")); row.addWidget(name, 1); row.addWidget(QLabel("Pick groups from")); row.addWidget(gb, 1); cv.addLayout(row)
         lst = QListWidget(); lst.setMinimumHeight(220); lst.setStyleSheet("QListWidget::item { padding: 4px 2px; }"); cv.addWidget(lst)
 
         def fill():
@@ -1920,13 +1929,20 @@ class Main(QMainWindow):
                 it.setCheckState(Qt.Unchecked); lst.addItem(it)
         gb.currentTextChanged.connect(fill); fill()
         q = QLineEdit(); q.setPlaceholderText("…or a rule, e.g. cell_type == 'T cells' and pct_counts_mt < 10  (used instead of the ticked groups)"); cv.addWidget(q)
-        runit = QCheckBox("Run normalize → markers on it now (with the main project's settings)"); runit.setChecked(True); cv.addWidget(runit)
-        row = QHBoxLayout(); go = primary("Create branch"); row.addWidget(go); row.addStretch(1); cv.addLayout(row)
+        runit = QCheckBox("Recluster now (one click): normalize, variable genes, PCA && UMAP, integration, clustering and markers, with the main project's settings")
+        runit.setChecked(True); cv.addWidget(runit)
+        row = QHBoxLayout(); go = primary("Create and recluster"); row.addWidget(go)
+        nh = QLabel("Required: name the subset to create it."); nh.setStyleSheet(f"color: {ACCENT}"); row.addWidget(nh); row.addStretch(1); cv.addLayout(row)
+
+        def ok_state(*_):
+            has = bool(name.text().strip()); go.setEnabled(has); nh.setVisible(not has)
+            go.setText("Create and recluster" if runit.isChecked() else "Create subset")
+        name.textChanged.connect(ok_state); runit.toggled.connect(ok_state); ok_state()
 
         def create():
             nm = name.text().strip()
             if not nm:
-                QMessageBox.information(self, "Branch", "Give the branch a name."); return
+                QMessageBox.information(self, "Subset", "Give the subset a name."); return
             groups = [lst.item(i).data(Qt.UserRole) for i in range(lst.count()) if lst.item(i).checkState() == Qt.Checked]
             rule = q.text().strip() or None
 
@@ -1942,7 +1958,7 @@ class Main(QMainWindow):
                 self.root = p if not p.branch else self.root
                 self.p = b; self.style = copy.deepcopy(b.style); self.report_sel = None
                 self.go("cluster" if runit.isChecked() else "normalize")
-            self.task(f"Create branch {nm}", job, done)
+            self.task(f"Create subset {nm}", job, done)
         go.clicked.connect(create); v.addWidget(c)
 
 

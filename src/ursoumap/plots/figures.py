@@ -147,9 +147,9 @@ def _labels_on_data(ax, xy, s, cats, style):
             from adjustText import adjust_text
         except ImportError:
             return
-        sub = np.random.default_rng(0).choice(len(xy), min(len(xy), 800), replace=False)
+        sub = np.random.default_rng(0).choice(len(xy), min(len(xy), 300), replace=False)
         adjust_text(texts, x=xy[sub, 0], y=xy[sub, 1], ax=ax, expand=(1.2, 1.5), force_text=(0.6, 1.0), force_static=(0.2, 0.4),
-                    iter_lim=1000, arrowprops=dict(arrowstyle="-", lw=0.6, color="#555555"))
+                    iter_lim=150, arrowprops=dict(arrowstyle="-", lw=0.6, color="#555555"))
 
 
 def _total(ax, n, style):
@@ -645,7 +645,7 @@ def umap_grid(p, args, style):
         embedding(p, dict(basis="X_umap"), dict(style, legend="none", title=""), ax=ax, fig=fig, color=rkey(r),
                   title=f"r = {r:g} · {a.obs[rkey(r)].nunique()} clusters", legend=False)
         _labels_on_data(ax, np.asarray(a.obsm["X_umap"]), a.obs[rkey(r)].astype(str).values, list(a.obs[rkey(r)].astype(str).unique()),
-                        dict(style, legend="on data"))
+                        dict(style, legend="on data", repel=False))   # labels at each cluster's centre: pushing labels apart in every panel took minutes
     for k in range(len(pick), nr * nc):
         axs[k // nc, k % nc].set_axis_off()
     fig.tight_layout()
