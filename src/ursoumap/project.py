@@ -177,6 +177,25 @@ class Project:
             self.save()
             return info
 
+    def use_resolution(self, r):
+        """Pick another resolution of the last sweep as the active clusters (no re-run). Later steps are marked to run again."""
+        from .steps.cluster import use_resolution
+        with LOCK:
+            if self.adata is None or "cluster" not in self.done:
+                raise RuntimeError("Run clustering (step 8) first.")
+            info = use_resolution(self, self.adata, r)
+            self.params["cluster"]["resolution"] = info["resolution"]
+            d = self.done["cluster"]; d.update(info); d.setdefault("params", {})["resolution"] = info["resolution"]
+            for k in S.STEP_KEYS[S.STEP_KEYS.index("cluster") + 1:]:
+                if k in self.done:
+                    self.done[k]["stale"] = True
+            if self.params["data"].get("checkpoints", True):
+                self.write_checkpoint("cluster")
+            if self.autosave.get("cluster"):
+                self.save_after("cluster")
+            self.save()
+            return info
+
     # ------------------------------------------------------------------ step figures edited in Plot studio
     def set_preview_edit(self, key, kind=None, args=None, style=None):
         """Remember how a step's figure (preview_key) was edited in Plot studio, so the step shows that version; kind None forgets it."""

@@ -36,6 +36,21 @@ def clusters_key(adata) -> str:
     return k if k in adata.obs else ("leiden" if "leiden" in adata.obs else k)
 
 
+CELLTYPE_COLS = ('cell_type', 'celltype', 'cell_types', 'CellType', 'cell.type', 'predicted_celltype', 'annotation')   # common names of a cell-type column that came with the data
+
+
+def composition_key(p) -> str:
+    """Column for the composition chart: the newest label column you made, else a cell-type column that came with the data, else the clusters."""
+    a = getattr(p, "adata", None)
+    labs = [c for c in (getattr(p, "labels", None) or {}) if a is not None and c in a.obs]
+    if labs:
+        return labs[-1]
+    for c in CELLTYPE_COLS:
+        if a is not None and c in a.obs:
+            return c
+    return clusters_key(a)
+
+
 def _emb(adata):
     u = urso(adata)
     rep = u.get("rep", "X_pca")
@@ -180,7 +195,9 @@ def _run_sweep(p, adata, prm, m):
         prev = lab
     df = pd.DataFrame(rows)
     df["ari_next"] = df["ari_prev"].shift(-1)
+    df["stability"] = df[["ari_prev", "ari_next"]].mean(axis=1, skipna=True).round(4)
     sug = suggest_resolution(df)
+    why = suggest_reason(df, sug)
     chosen = float(prm["resolution"]) if prm["resolution"] else sug
     chosen = min(res, key=lambda x: abs(x - chosen))
     col = COLUMN[m]
@@ -188,10 +205,33 @@ def _run_sweep(p, adata, prm, m):
     u["resolution"] = chosen; u["resolutions"] = res; u["suggested_resolution"] = sug
     df.to_csv(p.path("tables", "resolution_sweep.csv"), index=False)
     n = int(adata.obs[col].nunique())
-    p.log(f"Suggested resolution {sug}; using {chosen} → {n} clusters")
+    p.log(f"Suggested resolution {sug} ({why}); using {chosen} → {n} clusters")
     algo = "Seurat Louvain" if prm["engine"] == "seurat" else METHODS[m]   # Seurat FindClusters uses its default Louvain algorithm
     return adata, dict(summary=f"{algo} r={chosen:g} · {n} clusters", sweep=df.replace({np.nan: None}).to_dict("records"),
-                       suggested=sug, resolution=chosen, n_clusters=n, method=m, column=col)
+                       suggested=sug, suggest_reason=why, resolution=chosen, n_clusters=n, method=m, column=col)
+
+
+def use_resolution(p, adata, r):
+    """Make one resolution of the last Leiden / Louvain sweep the active clusters, without running the sweep again.
+    Every resolution stays in the cell metadata as <method>_r<resolution>. Returns the fields of the step's info to update."""
+    u = urso(adata)
+    m = u.get("cluster_method", "leiden")
+    if m not in SWEEP:
+        raise ValueError("Only a Leiden or Louvain sweep has resolutions to choose from.")
+    res = [float(x) for x in u.get("resolutions", [])]
+    if not res:
+        raise ValueError("Run clustering (step 8) first.")
+    r = min(res, key=lambda x: abs(x - float(r)))
+    key = rkey(r, m)
+    if key not in adata.obs:
+        raise KeyError(f"No clusters for resolution {r:g}; run step 8 again.")
+    col = COLUMN[m]
+    _set_clusters(p, adata, col, adata.obs[key].astype(str).values)
+    u["resolution"] = r
+    n = int(adata.obs[col].nunique())
+    algo = "Seurat Louvain" if p.params["cluster"].get("engine") == "seurat" else METHODS[m]
+    p.log(f"Using resolution {r:g} → {n} clusters in '{col}' (from {key}; nothing re-run)")
+    return dict(summary=f"{algo} r={r:g} · {n} clusters", resolution=r, n_clusters=n, column=col)
 
 
 def _relabel(lab):
@@ -201,16 +241,32 @@ def _relabel(lab):
     return pd.Categorical(s.map(m), categories=[str(i) for i in range(len(order))])
 
 
+def _stability(d):
+    return d["stability"] if "stability" in d else d[["ari_prev", "ari_next"]].mean(axis=1, skipna=True)
+
+
 def suggest_resolution(df):
-    """Highest silhouette among 'stable' resolutions (ARI ≥ 0.8 with both neighbours) giving at least 3 clusters and no tiny clusters.
-    Falls back to the highest silhouette with ≥3 clusters, then to 0.8."""
-    d = df.copy()
+    """Most stable resolution: the highest stability (mean ARI with the resolution just below and just above, i.e. the clusters
+    barely change when the resolution moves a little), among resolutions with at least 3 clusters and no clusters under 10 cells.
+    Near-ties (within 0.01) go to the higher silhouette. Falls back to ≥3 clusters, then to the resolution closest to 0.8."""
+    d = df.copy(); d["_st"] = _stability(d)
     ok = (d["n_clusters"] >= 3) & (d["tiny_clusters"] == 0)
-    stab = ok & (d["ari_prev"].fillna(1) >= 0.8) & (d["ari_next"].fillna(1) >= 0.8)
-    for mask in (stab, ok):
-        if mask.any() and d.loc[mask, "silhouette"].notna().any():
-            return float(d.loc[d.loc[mask, "silhouette"].idxmax(), "resolution"])
+    inner = d["ari_prev"].notna() & d["ari_next"].notna()   # compared with a resolution on both sides (the ends of the sweep only have one)
+    for mask in (ok & inner, ok, d["n_clusters"] >= 3):
+        c = d[mask & d["_st"].notna()]
+        if len(c):
+            top = c[c["_st"] >= c["_st"].max() - 0.01]
+            return float(top.sort_values(["silhouette", "resolution"], ascending=[False, True], na_position="last").iloc[0]["resolution"])
     return float(min(d["resolution"], key=lambda r: abs(r - 0.8)))
+
+
+def suggest_reason(df, r):
+    """One line on why `r` was suggested."""
+    d = df.copy(); d["_st"] = _stability(d)
+    row = d.loc[(d["resolution"] - r).abs().idxmin()]
+    if row["_st"] != row["_st"]:
+        return "no stability score; closest to 0.8"
+    return f"most stable: clusters agree {row['_st']:.2f} (ARI) with the neighbouring resolutions; {int(row['n_clusters'])} clusters"
 
 
 # ------------------------------------------------------------------------------------------------ markers

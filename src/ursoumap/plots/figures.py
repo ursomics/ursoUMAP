@@ -770,12 +770,12 @@ def composition(p, args, style):
     left = np.zeros(len(frac))
     for c in frac.columns:
         ax.barh(frac.index, frac[c], left=left, color=cols[c], label=c, edgecolor="white", linewidth=0.3); left += frac[c].values
-    ax.set_xlabel("% of cells"); ax.set_ylabel(split); ax.set_xlim(0, 100); ax.invert_yaxis()
+    from ..steps.cluster import COLUMN
+    is_cl = gb in COLUMN.values() or gb.startswith(("leiden_r", "louvain_r"))   # clusters only, or a cell-type / label column
+    ax.set_xlabel("% of clusters" if is_cl else "% of cells"); ax.set_ylabel(split); ax.set_xlim(0, 100); ax.invert_yaxis()
     lg = style.get("legend", "right")
     _legend(ax, fig, list(frac.columns), cols, dict(style, legend="none" if lg == "none" else "right"), ct.sum(axis=0).to_dict(), title=gb)
-    from ..steps.cluster import COLUMN
-    what = f"Clusters ({gb})" if gb in COLUMN.values() else gb   # cluster column, or a label column such as cell_type
-    _title(ax, style, f"{what} per {split}")
+    _title(ax, style, f"Cluster per {split}" if is_cl else f"Cell composition per {split}")
     ct.to_csv(p.path("tables", f"composition_{gb}_by_{split}.csv"))
     return fig
 

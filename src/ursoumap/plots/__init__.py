@@ -45,7 +45,7 @@ STANDARD = [
     ("doublet_hist", {}), ("hvg", {}), ("elbow", {}), ("embedding", dict(basis="X_pca", color="__clusters__")),
     ("cellcycle", {}), ("integration", {}), ("scib", {}), ("sweep", {}), ("clustree", {}),
     ("embedding", dict(basis="X_umap", color="__clusters__")), ("embedding", dict(basis="X_umap", color="__sample__")),
-    ("dotplot", dict(groupby="__clusters__", n_genes=3)), ("marker_table", dict(groupby="__clusters__", n_genes=10)), ("composition", dict(groupby="__clusters__")),
+    ("dotplot", dict(groupby="__clusters__", n_genes=3)), ("marker_table", dict(groupby="__clusters__", n_genes=10)), ("composition", dict(groupby="__composition__")),
 ]
 
 
@@ -55,7 +55,8 @@ def standard_figures(p, log=None):
     from ..steps.cluster import clusters_key
     ck = clusters_key(p.adata)
     for kind, args in STANDARD:
-        args = {k: (ck if v == "__clusters__" else v) for k, v in args.items()}
+        from ..steps.cluster import composition_key
+        args = {k: (ck if v == "__clusters__" else composition_key(p) if v == "__composition__" else v) for k, v in args.items()}
         if args.get("color") == "__sample__":
             if not sk:
                 continue

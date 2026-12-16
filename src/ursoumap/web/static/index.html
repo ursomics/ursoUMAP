@@ -140,6 +140,7 @@ table.t td.num{text-align:right;font-variant-numeric:tabular-nums}
 .fld .chk{display:flex;align-items:center;gap:10px;font-weight:600;font-size:calc(13px * var(--k));margin-top:14px}
 .multi{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:6px;margin-top:6px}.multi label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-weight:400;font-size:calc(12.5px * var(--k));cursor:pointer;background:var(--bg)}
 .mhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.msel{display:inline-flex;gap:6px}.msel .btn.sm{padding:2px 10px;min-height:0;font-size:calc(12px * var(--k));font-weight:400}
+.respick{margin-top:14px;padding:12px 14px;border:1px solid var(--accent);border-radius:10px;background:var(--chip)}.respick select{min-width:200px}
 .multi label.on{border-color:var(--accent);background:var(--chip)}.multi input{width:18px!important;height:18px!important;min-width:18px}
 .studio{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;align-items:start}
 .studio .ctl{position:sticky;top:10px;max-height:calc(100vh - 30px);overflow:auto;padding-right:4px}
@@ -335,7 +336,7 @@ const PREVIEWS={   // every figure a step makes (each with Save figure / Edit)
   reduce:[['elbow',{}],['pca_loadings',{}],['embedding',{basis:'X_pca',color:'@sample'}],['embedding',{basis:'X_umap',color:'@sample'}]],
   cellcycle:[['cellcycle',{}]],
   integrate:[['scib',{},'wide'],['integration',{},'wide']],
-  cluster:[['sweep',{}],['clustree',{}],['embedding',{basis:'X_umap',color:'@clusters'}],['composition',{groupby:'@clusters',split:'@sample'}],['umap_grid',{},'wide']],
+  cluster:[['sweep',{}],['clustree',{}],['embedding',{basis:'X_umap',color:'@clusters'}],['composition',{groupby:'@composition',split:'@sample'}],['umap_grid',{},'wide']],
   markers:[['dotplot',{groupby:'@groupby',n_genes:3},'wide'],['embedding',{basis:'X_umap',color:'@groupby'}],['heatmap',{groupby:'@groupby',n_genes:3}],['matrixplot',{groupby:'@groupby',n_genes:3}]],
 };
 function renderStep(m,s){
@@ -350,7 +351,7 @@ function renderStep(m,s){
      ${s.key==='data'?fileInfoHTML():runbar}</div>`;
   if(s.key==='data')h+=(PJ.has_obs?metaCard():'')+`<div class="runline">${runbar}</div>`;
   h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2>${hlp('result')}<div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}${d?savedHTML(d):''}</div>
-      <div class="prev" id="prev"></div></div>`;
+      <div class="prev" id="prev"></div>${d&&s.key==='cluster'&&d.sweep?resPickerHTML(d):''}</div>`;
   if(s.key==='markers')h+=labelsCard();
   m.innerHTML=h;
   wireForm(m,s.key,s.fields);
@@ -386,19 +387,28 @@ function resultHTML(k,d){
   if(k==='reduce')h+=`<p class="hint">Suggested ${d.suggested_pcs} PCs, using ${d.n_pcs}. To use another number, set “PCs to use” and run again.</p>`;
   if(k==='integrate'&&d.scib){const rows=d.scib.map(r=>{const o={embedding:LABEL[r.embedding]||r.embedding};['Batch correction','Bio conservation','Total'].forEach(c=>o[c]=r[c]!=null?(+r[c]).toFixed(3):'');Object.keys(r).filter(c=>!['embedding','Batch correction','Bio conservation','Total'].includes(c)).forEach(c=>o[c]=r[c]!=null?(+r[c]).toFixed(3):'');return o});
     h+=`<p class="hint">Used for clustering: <b>${esc(LABEL[d.used]||d.used)}</b>. Higher is better for every score.</p>`+table(rows,r=>r.embedding===(LABEL[d.used]||d.used))}
-  if(k==='cluster'&&d.sweep){h+=`<p class="hint">Suggested resolution <b>${d.suggested}</b>; using <b>${d.resolution}</b>. Click a row to use that resolution.</p>`+table(d.sweep.map(r=>({resolution:r.resolution,clusters:r.n_clusters,silhouette:r.silhouette,'ARI vs previous':r.ari_prev,'clusters <10 cells':r.tiny_clusters})),r=>r.resolution==d.resolution,'sweepT')}
+  if(k==='cluster'&&d.sweep){
+    h+=`<p class="hint">Now using resolution <b>${d.resolution}</b> (suggested ${d.suggested}). Choose the final resolution under the figures, or click a row.</p>`
+    +table(d.sweep.map(r=>({resolution:r.resolution,clusters:r.n_clusters,stability:r.stability??'',silhouette:r.silhouette,'ARI vs previous':r.ari_prev,'clusters <10 cells':r.tiny_clusters})),r=>r.resolution==d.resolution,'sweepT')}
   if(k==='markers')h+=`<div id="mkBox"></div>`;
   return h}
 const LABEL={X_pca:'Unintegrated (PCA)',X_harmony:'Harmony',X_scVI:'scVI',X_harmony_seurat:'Harmony (Seurat)'};
 function table(rows,best,id){if(!rows||!rows.length)return '';const cols=Object.keys(rows[0]);
   return `<div class="tw"><table class="t" ${id?`id="${id}"`:''}><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${best&&best(r)?'best':''}">${cols.map(c=>`<td class="${typeof r[c]==='number'?'num':''}">${esc(r[c]??'')}</td>`).join('')}</tr>`).join('')}</table></div>`}
 function extraResult(k,d){
-  if(k==='cluster'&&$('#sweepT'))$$('#sweepT tr').slice(1).forEach(tr=>{tr.style.cursor='pointer';tr.onclick=()=>{const r=parseFloat(tr.cells[0].textContent);$('#f_cluster_resolution').value=r;runStep('cluster',readForm('cluster',ST.steps.find(x=>x.key==='cluster').fields))}});
+  if(k==='cluster'&&$('#sweepT')){$$('#sweepT tr').slice(1).forEach(tr=>{tr.style.cursor='pointer';tr.title='Use this resolution';tr.onclick=()=>useResolution(parseFloat(tr.cells[0].textContent))});
+    $('#useResBtn').onclick=()=>useResolution(parseFloat($('#useRes').value));if($('#useSugBtn'))$('#useSugBtn').onclick=()=>useResolution(d.suggested)}
   if(k==='markers')loadMarkers();
 }
+function resPickerHTML(d){   // under "UMAP per resolution": the final choice and the suggestion
+  return `<div class="respick"><div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><b>Final resolution</b><select id="useRes">${d.sweep.map(r=>`<option value="${r.resolution}" ${r.resolution==d.resolution?'selected':''}>${r.resolution} · ${r.n_clusters} clusters${r.resolution==d.suggested?' · suggested':''}</option>`).join('')}</select><button class="btn primary" id="useResBtn">Use this resolution</button>${d.suggested!=d.resolution?`<button class="btn" id="useSugBtn">Use suggested (${d.suggested})</button>`:''}</div>
+  <p class="hint"><b>Suggested: ${d.suggested}</b>${d.suggest_reason?` (${esc(d.suggest_reason)})`:''}. This is only a suggestion. Now using <b>${d.resolution}</b>. Nothing is re-run; markers and later steps use the new clusters when you run them again.</p></div>`}
+async function useResolution(r){try{PJ=await jpost('/api/use_resolution',{resolution:r});toast(`Using resolution ${r}: ${PJ.done.cluster.n_clusters} clusters. Run Markers (step 9) again to update them.`);navRender();render()}catch(e){toast(e.message,1)}}
 function CK(){const k=((PJ&&PJ.urso)||{}).cluster_key;return k&&(PJ.obs||[]).some(c=>c.name===k)?k:'leiden'}   // cluster column of the last clustering run
 const SWEEP_FIGS=['sweep','clustree','umap_grid'];   // only Leiden / Louvain make a resolution sweep
-function resolveArgs(a){const o={};const sk=PJ.params.data.sample_key;for(const[k,v]of Object.entries(a)){if(v==='@sample')o[k]=sk||CK();else if(v==='@groupby')o[k]=PJ.params.markers.groupby||CK();else if(v==='@clusters')o[k]=CK();else o[k]=v}return o}
+function resolveArgs(a){const o={};const sk=PJ.params.data.sample_key;for(const[k,v]of Object.entries(a)){if(v==='@sample')o[k]=sk||CK();else if(v==='@groupby')o[k]=PJ.params.markers.groupby||CK();else if(v==='@clusters')o[k]=CK();else if(v==='@composition')o[k]=compKey();else o[k]=v}return o}
+const CELLTYPE_COLS=["cell_type", "celltype", "cell_types", "CellType", "cell.type", "predicted_celltype", "annotation"];
+function compKey(){const obs=(PJ.obs||[]).map(c=>c.name);const labs=Object.keys(PJ.labels||{}).filter(c=>obs.includes(c));if(labs.length)return labs[labs.length-1];return CELLTYPE_COLS.find(c=>obs.includes(c))||CK()}   // newest label column, else a cell-type column from the data, else clusters
 function previews(k){const box=$('#prev');if(!box)return;box.innerHTML='';
   const figs=(PREVIEWS[k]||[]).filter(([kind])=>!(k==='cluster'&&SWEEP_FIGS.includes(kind)&&!(((PJ.urso||{}).resolutions)||[]).length)).map(([kind,a,wide])=>{const args=resolveArgs(a);['color','groupby','split'].forEach(x=>{if(args[x]&&!(PJ.obs||[]).some(c=>c.name===args[x]))delete args[x]});return [kind,args,wide]});
   if(figs.length>1){const bar=document.createElement('div');bar.className='row';bar.style.cssText='grid-column:1/-1;align-items:center';

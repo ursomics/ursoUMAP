@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from .. import schema as S, __version__
 from ..project import Project, make_branch, write_back, LOCK, preview_key
-from ..steps.cluster import clusters_key
+from ..steps.cluster import clusters_key, composition_key
 
 MAC, WIN = sys.platform == "darwin", sys.platform.startswith("win")
 STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
@@ -35,7 +35,7 @@ PREVIEWS = {   # every figure a step makes, shown in its Result (each with Save 
     "doublets": [("doublet_hist", {})], "normalize": [("hvg", {})],
     "reduce": [("elbow", {}), ("pca_loadings", {}), ("embedding", {"basis": "X_pca", "color": "@sample"}), ("embedding", {"basis": "X_umap", "color": "@sample"})],
     "cellcycle": [("cellcycle", {})], "integrate": [("scib", {}), ("integration", {})],
-    "cluster": [("sweep", {}), ("clustree", {}), ("embedding", {"basis": "X_umap", "color": "@clusters"}), ("composition", {"groupby": "@clusters", "split": "@sample"}),
+    "cluster": [("sweep", {}), ("clustree", {}), ("embedding", {"basis": "X_umap", "color": "@clusters"}), ("composition", {"groupby": "@composition", "split": "@sample"}),
                 ("umap_grid", {})],
     "markers": [("dotplot", {"groupby": "@groupby", "n_genes": 3}), ("embedding", {"basis": "X_umap", "color": "@groupby"}),
                 ("heatmap", {"groupby": "@groupby", "n_genes": 3}), ("matrixplot", {"groupby": "@groupby", "n_genes": 3})],
@@ -1096,6 +1096,8 @@ class Main(QMainWindow):
                     grid.addWidget(box, n // 2, n % 2); n += 1
                 self.render_image(im, kind, args, est)
             cv.addLayout(grid)
+            if s["key"] == "cluster" and d.get("sweep"):
+                self._res_picker(cv, d)
         v.addWidget(c)
         if s["key"] == "markers" and p.adata is not None:
             self._labels_card(v)
@@ -1361,7 +1363,8 @@ class Main(QMainWindow):
     def _resolve(self, a):
         ck = clusters_key(self.p.adata)
         sk = self.p.params["data"].get("sample_key"); gb = self.p.params["markers"].get("groupby") or ck
-        return {k: (sk or ck) if v == "@sample" else gb if v == "@groupby" else ck if v == "@clusters" else v for k, v in a.items()}
+        return {k: (sk or ck) if v == "@sample" else gb if v == "@groupby" else ck if v == "@clusters" else composition_key(self.p) if v == "@composition" else v
+                for k, v in a.items()}
 
     def _result_extra(self, cv, key, d):
         import pandas as pd
@@ -1374,9 +1377,10 @@ class Main(QMainWindow):
                     for r in d["scib"]]
             cv.addWidget(dim(f"Used for clustering: {LABEL.get(d.get('used'), d.get('used'))}. Higher is better for every score."))
         elif key == "cluster" and d.get("sweep"):
-            rows = [dict(resolution=r["resolution"], clusters=r["n_clusters"], silhouette=r["silhouette"], ari_vs_previous=r["ari_prev"],
-                         tiny_clusters=r["tiny_clusters"]) for r in d["sweep"]]
-            cv.addWidget(dim(f"Suggested resolution {d.get('suggested')}; using {d.get('resolution')}. Double-click a row to use that resolution."))
+            rows = [dict(resolution=r["resolution"], clusters=r["n_clusters"], stability=r.get("stability", ""), silhouette=r["silhouette"],
+                         ari_vs_previous=r["ari_prev"], tiny_clusters=r["tiny_clusters"]) for r in d["sweep"]]
+            cv.addWidget(dim(f"Now using resolution {d.get('resolution')} (suggested {d.get('suggested')}). Choose the final resolution under the figures, "
+                             "or double-click a row."))
         elif key == "reduce":
             cv.addWidget(dim(f"Suggested {d.get('suggested_pcs')} PCs, using {d.get('n_pcs')}. Set “PCs to use” and run again to change it."))
         elif key == "markers":
@@ -1391,7 +1395,36 @@ class Main(QMainWindow):
         if rows:
             tw = self.table(rows); cv.addWidget(tw)
             if key == "cluster":
-                tw.cellDoubleClicked.connect(lambda r, c: (self.forms["cluster"].set_value("resolution", float(tw.item(r, 0).text())), self.run_step("cluster")))
+                tw.cellDoubleClicked.connect(lambda r, c: self.use_resolution(float(tw.item(r, 0).text())))
+
+    def _res_picker(self, cv, d):
+        """Under "UMAP per resolution": choose the final resolution; the stability-based suggestion is shown as a suggestion only."""
+        box = QFrame(); box.setObjectName("respick")
+        box.setStyleSheet(f"QFrame#respick {{ border: 1px solid {ACCENT}; border-radius: 10px; }}")
+        bl = QVBoxLayout(box); bl.setContentsMargins(14, 10, 14, 10)
+        hl = QHBoxLayout(); hl.setSpacing(10); hl.addWidget(QLabel("<b>Final resolution</b>"))
+        cb = QComboBox()
+        for r in d["sweep"]:
+            cb.addItem(f"{r['resolution']} · {r['n_clusters']} clusters" + (" · suggested" if r["resolution"] == d.get("suggested") else ""), r["resolution"])
+        cb.setCurrentIndex(max(0, cb.findData(d.get("resolution")))); cb.setMinimumWidth(240); hl.addWidget(cb)
+        ub = QPushButton("Use this resolution"); ub.setObjectName("primary"); ub.clicked.connect(lambda _=False: self.use_resolution(cb.currentData())); hl.addWidget(ub)
+        if d.get("suggested") != d.get("resolution"):
+            sb = QPushButton(f"Use suggested ({d.get('suggested')})"); sb.clicked.connect(lambda _=False: self.use_resolution(d.get("suggested"))); hl.addWidget(sb)
+        hl.addStretch(1); bl.addLayout(hl)
+        why = f" ({d['suggest_reason']})" if d.get("suggest_reason") else ""
+        bl.addWidget(self._wrap(f"<b>Suggested: {d.get('suggested')}</b>{html_escape(why)}. This is only a suggestion. Now using <b>{d.get('resolution')}</b>. "
+                                "Nothing is re-run; markers and later steps use the new clusters when you run them again."))
+        cv.addWidget(box)
+
+    def use_resolution(self, r):
+        """Make another resolution of the sweep the active clusters (no re-run), then show the step again."""
+        try:
+            info = self.p.use_resolution(float(r))
+        except Exception as e:
+            QMessageBox.warning(self, "ursoUMAP", str(e)); return
+        self.forms["cluster"].set_value("resolution", info["resolution"])
+        self.statusBar().showMessage(f"Using resolution {info['resolution']:g}: {info['n_clusters']} clusters. Run Markers (step 9) again to update them.", 8000)
+        self.go("cluster")
 
     def table(self, rows, max_h=320):
         cols = list(rows[0].keys())

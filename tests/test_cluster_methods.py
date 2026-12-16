@@ -45,3 +45,31 @@ def test_cluster_method(reduced, prm, col):
     assert "scikit-learn" in py
     assert any(("Louvain" if prm["method"] == "louvain" else "k-means" if prm["method"] == "kmeans" else
                 "Ward" if prm["method"] == "hclust" else "HDBSCAN") in t for t in [str(project_methods(p))])
+
+
+def test_use_resolution_without_rerun(reduced):
+    p = reduced
+    p.params["cluster"].update(method="leiden", res_min=0.2, res_max=1.0, res_step=0.4, resolution=0)
+    p.run_all(["cluster", "markers"])
+    d = p.done["cluster"]
+    assert d["suggest_reason"].startswith("most stable") and "stability" in d["sweep"][0]
+    other = next(r["resolution"] for r in d["sweep"] if r["resolution"] != d["resolution"])
+    before = d["at"]
+    info = p.use_resolution(other)
+    a = p.adata
+    assert info["resolution"] == other == p.params["cluster"]["resolution"] == a.uns["urso"]["resolution"]
+    assert (a.obs["leiden"].astype(str).values == a.obs[f"leiden_r{other:g}"].astype(str).values).all()
+    assert p.done["cluster"]["n_clusters"] == a.obs["leiden"].nunique() and p.done["markers"].get("stale")
+    assert p.done["cluster"]["at"] == before   # nothing re-run
+
+
+def test_use_resolution_web(reduced):
+    from ursoumap.web.server import create_app
+    p = reduced
+    p.params["cluster"].update(method="leiden", res_min=0.2, res_max=0.6, res_step=0.4, resolution=0)
+    p.run_all(["cluster"])
+    c = create_app().test_client()
+    assert c.post("/api/project/open", json={"path": str(p.outdir)}).status_code == 200
+    j = c.post("/api/use_resolution", json={"resolution": 0.6}).get_json()
+    assert j["done"]["cluster"]["resolution"] == 0.6 and j["params"]["cluster"]["resolution"] == 0.6
+    assert c.post("/api/use_resolution", json={"resolution": "x"}).status_code == 400

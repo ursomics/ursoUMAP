@@ -143,6 +143,16 @@ def create_app(token: str | None = None) -> Flask:
             p.save()
         return jsonify(params=p.params[step])
 
+    @app.post("/api/use_resolution")
+    def use_resolution():
+        """Make another resolution of the sweep the active clusters (no re-run). Body {resolution}."""
+        p = P()
+        try:
+            p.use_resolution(float((request.get_json() or {}).get("resolution")))
+        except Exception as e:
+            return err(e)
+        return jsonify(project_state(p))
+
     @app.post("/api/autosave")
     def autosave():
         """"Save after this step": body {step, fmt} with fmt "h5ad", "rds" or "" (off)."""
