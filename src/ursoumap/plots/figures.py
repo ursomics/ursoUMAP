@@ -509,8 +509,11 @@ def scib(p, args, style):
                 ax.text(j, i, "–", ha="center", va="center", fontsize=9, color="#999"); continue
             z = 0.5 if hi == lo else (x - lo) / (hi - lo)
             if c in agg:
-                ax.barh(i, 0.9 * x, left=j - 0.45, height=0.55, color=cm(0.35 + 0.6 * z))
-                ax.text(j - 0.4, i, f"{x:.2f}", va="center", ha="left", fontsize=8, color="black")
+                fill = cm(0.35 + 0.6 * z)
+                ax.barh(i, 0.9 * x, left=j - 0.45, height=0.55, color=fill)
+                light = 0.299 * fill[0] + 0.587 * fill[1] + 0.114 * fill[2]   # text colour from the fill's lightness
+                inside = 0.9 * x >= 0.32   # number fits on the bar; otherwise it sits on the white background
+                ax.text(j - 0.4, i, f"{x:.2f}", va="center", ha="left", fontsize=8, color="white" if inside and light < 0.5 else "black")
             else:
                 ax.scatter(j, i, s=520, color=cm(0.15 + 0.8 * z), edgecolors="none")
                 ax.text(j, i, f"{x:.2f}", ha="center", va="center", fontsize=7, color="white" if z > 0.55 else "black")
@@ -523,14 +526,14 @@ def scib(p, args, style):
         nb = len(bio)
         from matplotlib.transforms import offset_copy
         tr = offset_copy(ax.get_xaxis_transform(), fig=fig, y=72, units="points")   # a fixed distance above the column names
-        for a0, a1, name, col in ((0, nb, "Bio conservation", "#2c7fb8"), (nb, len(met), "Batch correction", "#41b6c4"), (len(met), len(cols), "Summary", "#555555")):
+        for a0, a1, name, col in ((0, nb, "Bio conservation", "#2c7fb8"), (nb, len(met), "Batch correction", "#41b6c4"), (len(met), len(cols), "Aggregate scores", "#555555")):
             if a1 > a0:
                 ax.plot([a0 - 0.4, a1 - 0.6], [1, 1], transform=tr, color=col, lw=2, clip_on=False, solid_capstyle="butt")
                 ax.text((a0 + a1 - 1) / 2, 1, name, transform=offset_copy(tr, fig=fig, y=3, units="points"), ha="center", va="bottom",
                         fontsize=8.5, color=col, weight="bold")
         pad = 98
         cap = (f"Rows ranked by Total (best first). Bio conservation: keeps cell types apart ({nb} metrics). Batch correction: mixes samples "
-               f"({len(met) - nb} metrics). Total = 0.6 × Bio + 0.4 × Batch. Circles: single metrics; bars: summary scores (length = score, 0–1). "
+               f"({len(met) - nb} metrics). Total = 0.6 × Bio + 0.4 × Batch. Circles: single metrics; bars: aggregate scores (length = score, 0–1). "
                "Colours compare methods within each column: darker = better there.")
         fig.text(0.02, 0.05 / fig.get_figheight(), cap, ha="left", va="bottom", fontsize=7.5, color="#444", wrap=True)
         H = fig.get_figheight(); b = min(0.3, 1.05 / H)
