@@ -64,11 +64,16 @@ jobs:
     # Intel Mac app built on GitHub's Intel runner, self-tested, then uploaded unsigned as a zip.
     # Sign, notarize and make the dmg on a Mac with packaging/macos/sign_prebuilt.sh (no Rosetta needed).
     runs-on: macos-15-intel
+    defaults:
+      run:
+        shell: bash -el {0}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # conda-forge, not pip: scikit-misc has no Intel-Mac wheel for Python 3.12
+      - uses: mamba-org/setup-micromamba@v2
         with:
-          python-version: "3.12"
+          environment-file: environment.yml
+          environment-name: ursoumap
       - name: Build .app (unsigned)
         env:
           PYTHON: python
