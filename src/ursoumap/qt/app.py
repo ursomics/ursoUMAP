@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QSplitterHandle, QStackedWidget, QStatusBar, QStyleFactory, QTableWidget, QTableWidgetItem,
-    QButtonGroup, QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton, QDialog, QDialogButtonBox, QFormLayout)
+    QButtonGroup, QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton, QDialog, QDialogButtonBox, QFormLayout, QTextEdit)
 
 from .. import schema as S, __version__
 from ..project import Project, make_branch, write_back, LOCK, preview_key
@@ -1805,7 +1805,8 @@ class Main(QMainWindow):
             fid = it.data(Qt.UserRole); f = next(x for x in p.figures if x["id"] == fid)
             from PySide6.QtWidgets import QMenu
             m = QMenu(lw)
-            m.addAction("Edit in Plot studio", lambda: (setattr(self, "style", copy.deepcopy(f["style"])), self.edit_in_studio(f["kind"], f["args"])))
+            if f.get("kind") != "composite":
+                m.addAction("Edit in Plot studio", lambda: (setattr(self, "style", copy.deepcopy(f["style"])), self.edit_in_studio(f["kind"], f["args"])))
             def rename():
                 t, ok = QInputDialog.getText(self, "Slide title", "Title", text=f["title"])
                 if ok:
@@ -1822,13 +1823,38 @@ class Main(QMainWindow):
         p = self.p
         c, cv = card("Figures for the report", "Tick the figures to include and drag them into slide order. Right-click a figure to change its "
                                                 "slide title. Each becomes one slide with a caption of the settings that made it.")
-        row = QHBoxLayout(); b = QPushButton("Make standard figures"); b.clicked.connect(self.standard_figures); row.addWidget(b)
+        row = QHBoxLayout()
+        sa = primary("Save all figures (every step)")
+        sa.setToolTip("Every figure every step shows (with your Plot studio edits), saved as PNG / PDF / SVG into figures/ and added here")
+        def save_all():
+            from ..report.panels import save_all as _sa
+            self.task("Save all figures", lambda: _sa(p), lambda r: (setattr(self, "report_sel", None), self.go("report"),
+                                                                     self.status.showMessage(f"Saved {len(r[0])} figures to {p.outdir / 'figures'}", 8000)))
+        sa.clicked.connect(save_all); row.addWidget(sa)
+        b = QPushButton("Make standard figures"); b.clicked.connect(self.standard_figures); row.addWidget(b)
         self.rep_list = self.gallery(True)
         for t, on in (("Select all", True), ("Select none", False)):
             bb = QPushButton(t); bb.clicked.connect(lambda _=False, on=on: [self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked) for i in range(self.rep_list.count())])
             row.addWidget(bb)
         row.addStretch(1); cv.addLayout(row); cv.addWidget(self.rep_list); v.addWidget(c)
+        self._panels_card(v)
         c, cv = card("Report options", S.SECTION_HELP["report_options"])
+        from ..report import templates as _tpls, add_template
+        row = QHBoxLayout(); row.addWidget(QLabel("PowerPoint template")); tplc = QComboBox(); tplc.addItem("ursoUMAP style (no template)", "")
+        for t_ in _tpls(p):
+            tplc.addItem(t_, t_)
+        tplc.setCurrentIndex(max(0, tplc.findData(self.settings.value("template", "")))); row.addWidget(tplc, 1)
+        tb = QPushButton("Add a template…"); tb.setToolTip("Your own .pptx or .potx: slides use its layouts, fonts, colours and logo")
+        def add_tpl():
+            fn, _ = QFileDialog.getOpenFileName(self, "PowerPoint template", str(Path.home()), "PowerPoint (*.pptx *.potx)")
+            if not fn:
+                return
+            try:
+                nm_ = add_template(p, fn)
+            except Exception as e:
+                QMessageBox.warning(self, "Template", str(e)); return
+            self.settings.setValue("template", nm_); self.go("report")
+        tb.clicked.connect(add_tpl); row.addWidget(tb); cv.addLayout(row)
         from ..report import DEFAULTS
         fields = [dict(key="title", label="Title", type="text", default=""), dict(key="subtitle", label="Subtitle", type="text", default=""),
                   dict(key="author", label="Author", type="text", default=self.settings.value("author", "")), dict(key="file_name", label="File name", type="text", default=""),
@@ -1848,6 +1874,7 @@ class Main(QMainWindow):
             order = [self.rep_list.item(i).data(Qt.UserRole) for i in range(self.rep_list.count())]
             pos = {k: i for i, k in enumerate(order)}; p.figures.sort(key=lambda f: pos.get(f["id"], 10 ** 6)); p.save()
             self.report_sel = ids; o = rf.values(); self.settings.setValue("author", o.get("author", ""))
+            o["template"] = tplc.currentData() or ""; self.settings.setValue("template", o["template"])
             from .. import report as R
             self.task("Build PPTX report", lambda: R.build(p, ids, o),
                       lambda out: (self.go("report"), self.rep_out.setText(f"<a href='{QUrl.fromLocalFile(out).toString()}'>Open {Path(out).name}</a>")))
@@ -1882,6 +1909,71 @@ class Main(QMainWindow):
             it = QListWidgetItem(f.name); it.setData(Qt.UserRole, str(f)); tl.addItem(it)
         tl.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl.fromLocalFile(it.data(Qt.UserRole))))
         cv.addWidget(tl); v.addWidget(c)
+
+    def _panels_card(self, v):
+        """Multi-panel figures: click saved figures in order (panels A, B, C …); title and legend are written automatically."""
+        p = self.p
+        from ..report import panels as PN
+        figs = [f for f in p.figures if f.get("kind") != "composite"]
+        comps = [f for f in p.figures if f.get("kind") == "composite"]
+        c, cv = card("Multi-panel figures (Figure 1, 2 …)",
+                     "Put saved figures together as one figure, like a paper figure: click the figures in the order you want them; they get the "
+                     "panel letters A, B, C … The title and the legend “(A) … (B) …” are written from the real settings and numbers (results only, "
+                     "no cell-type calls); type your own to replace them. Each figure is saved as PNG and PDF, goes into the report list above as one "
+                     "slide with its legend, and the PDF button puts each figure on its own page.")
+        sel = []
+        lw = QListWidget(); lw.setViewMode(QListWidget.IconMode); lw.setIconSize(QSize(150, 100)); lw.setResizeMode(QListWidget.Adjust)
+        lw.setSpacing(6); lw.setWordWrap(True); lw.setMinimumHeight(260); lw.setMovement(QListWidget.Static); lw.setSelectionMode(QAbstractItemView.NoSelection)
+        for f in figs:
+            it = QListWidgetItem(QIcon(f["files"].get("png", "")), f["title"]); it.setData(Qt.UserRole, f["id"]); it.setSizeHint(QSize(170, 150))
+            it.setToolTip(f.get("caption", "")); lw.addItem(it)
+
+        def relabel():
+            for i in range(lw.count()):
+                it = lw.item(i); fid = it.data(Qt.UserRole); f = next(x for x in figs if x["id"] == fid)
+                k = sel.index(fid) if fid in sel else -1
+                it.setText((f"({chr(65 + k)})  " if k >= 0 else "") + f["title"])
+                it.setBackground(QColor(ACCENT) if k >= 0 else QColor(0, 0, 0, 0)); it.setForeground(QColor("white") if k >= 0 else QColor(self.palette().text().color()))
+
+        def toggle(it):
+            fid = it.data(Qt.UserRole)
+            sel.remove(fid) if fid in sel else sel.append(fid)
+            relabel()
+        lw.itemClicked.connect(toggle); cv.addWidget(lw)
+        nxt = max([int(f["id"].split("_")[1]) for f in comps if f["id"].split("_")[-1].isdigit()] or [0]) + 1
+        row = QHBoxLayout(); num = QSpinBox(); num.setRange(1, 99); num.setValue(nxt); cols = QComboBox(); cols.addItem("automatic", 0)
+        for k in (1, 2, 3, 4):
+            cols.addItem(str(k), k)
+        ttl = QLineEdit(); ttl.setPlaceholderText("Title: automatic, from what the panels show")
+        row.addWidget(QLabel("Figure number")); row.addWidget(num); row.addWidget(QLabel("Panels per row")); row.addWidget(cols); row.addWidget(ttl, 1); cv.addLayout(row)
+        leg = QTextEdit(); leg.setPlaceholderText("Legend: automatic, (A) … (B) … from each panel's settings and results"); leg.setFixedHeight(60); cv.addWidget(leg)
+        row = QHBoxLayout(); go = primary("Make figure"); clr = QPushButton("Clear the panels"); row.addWidget(go); row.addWidget(clr)
+        out = QLabel(""); out.setOpenExternalLinks(True)
+
+        def make():
+            if not sel:
+                QMessageBox.information(self, "Multi-panel figure", "Click the figures to use as panels first."); return
+            ids, n, t_, k, lg = list(sel), num.value(), ttl.text().strip(), cols.currentData() or None, leg.toPlainText().strip()
+            def done(rec):
+                if self.report_sel is not None and rec["id"] not in self.report_sel:
+                    self.report_sel.append(rec["id"])
+                self.status.showMessage(f"{rec['title'].split('.')[0]} saved", 8000); self.go("report")
+            self.task(f"Make Figure {n}", lambda: PN.compose(p, ids, n, t_, k, lg), done)
+        go.clicked.connect(make); clr.clicked.connect(lambda: (sel.clear(), relabel()))
+        if comps:
+            pb = QPushButton("All figures as one PDF (one per page)")
+            pb.clicked.connect(lambda: self.task("Figures PDF", lambda: PN.figures_pdf(p),
+                                                 lambda f: out.setText(f"<a href='{QUrl.fromLocalFile(f).toString()}'>Open Figures.pdf</a>")))
+            row.addWidget(pb)
+        row.addWidget(out, 1); cv.addLayout(row)
+        for f in comps:
+            letters = ", ".join(chr(65 + i) for i in range(len(f.get("panels", []))))
+            l = QLabel(f"<b>{html_escape(f['title'])}</b> <span style='color:gray'>panels {letters} · "
+                       f"<a href='{QUrl.fromLocalFile(f['files']['png']).toString()}'>PNG</a> · "
+                       f"<a href='{QUrl.fromLocalFile(f['files'].get('pdf', f['files']['png'])).toString()}'>PDF</a></span><br>"
+                       f"<span style='color:gray'>{html_escape(f.get('caption', ''))}</span>")
+            l.setWordWrap(True); l.setOpenExternalLinks(True); cv.addWidget(l)
+        v.addWidget(c)
 
     # ------------------------------------------------------------ subset & recluster
     def _page_subset(self, v):

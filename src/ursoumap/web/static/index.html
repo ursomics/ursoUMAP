@@ -140,6 +140,11 @@ table.t td.num{text-align:right;font-variant-numeric:tabular-nums}
 .fld .chk{display:flex;align-items:center;gap:10px;font-weight:600;font-size:calc(13px * var(--k));margin-top:14px}
 .multi{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:6px;margin-top:6px}.multi label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-weight:400;font-size:calc(12.5px * var(--k));cursor:pointer;background:var(--bg)}
 .mhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.msel{display:inline-flex;gap:6px}.msel .btn.sm{padding:2px 10px;min-height:0;font-size:calc(12px * var(--k));font-weight:400}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;max-height:330px;overflow:auto;padding:2px}
+.pnl{position:relative;border:2px solid var(--line,#ccc3);border-radius:8px;padding:4px;cursor:pointer;background:#fff;display:flex;flex-direction:column;gap:3px}
+.pnl img{width:100%;height:90px;object-fit:contain}.pnl .pt{font-size:11px;color:#333;line-height:1.2}
+.pnl.on{border-color:var(--accent)}.pnl .pl{position:absolute;top:4px;left:6px;font-weight:800;font-size:20px;color:var(--accent)}
+.comp{border-top:1px solid #8883;padding-top:8px;margin-top:8px}
 .respick{margin-top:14px;padding:12px 14px;border:1px solid var(--accent);border-radius:10px;background:var(--chip)}.respick select{min-width:200px}
 .multi label.on{border-color:var(--accent);background:var(--chip)}.multi input{width:18px!important;height:18px!important;min-width:18px}
 .studio{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;align-items:start}
@@ -649,10 +654,10 @@ function gallery(box,selectable){const figs=PJ.figures||[];
   box.innerHTML=figs.map(f=>{const i=sel.indexOf(f.id);return `<div class="gi ${selectable&&i>=0?'sel':''}" draggable="${selectable}" data-id="${esc(f.id)}">
     ${selectable?`<input type="checkbox" class="ck" ${i>=0?'checked':''}>${i>=0?`<span class="ord">${i+1}</span>`:''}`:''}
     <img src="/api/figure/${encodeURIComponent(f.id)}/png?v=${encodeURIComponent(f.at)}" loading="lazy"><div class="tt" title="${esc(f.title)}">${esc(f.title)}</div><div class="cap" title="${esc(f.caption)}">${esc(f.caption)}</div>
-    <div class="acts">${Object.keys(f.files).map(x=>`<a class="btn sm" href="/api/figure/${encodeURIComponent(f.id)}/${x}?dl=1">${x.toUpperCase()}</a>`).join('')}<button class="btn sm" data-a="edit">Edit</button><button class="btn sm" data-a="rename">Title</button><button class="btn sm" data-a="del">✕</button></div></div>`}).join('');
+    <div class="acts">${Object.keys(f.files).map(x=>`<a class="btn sm" href="/api/figure/${encodeURIComponent(f.id)}/${x}?dl=1">${x.toUpperCase()}</a>`).join('')}${f.kind==='composite'?'':'<button class="btn sm" data-a="edit">Edit</button>'}<button class="btn sm" data-a="rename">Title</button><button class="btn sm" data-a="del">✕</button></div></div>`}).join('');
   box.querySelectorAll('.gi').forEach(el=>{const id=el.dataset.id,f=figs.find(x=>x.id===id);
     el.querySelector('img').onclick=()=>zoom(el.querySelector('img').src);
-    el.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind:f.kind,args:f.args};STYLE=JSON.parse(JSON.stringify(f.style));$('#fname')&&($('#fname').value=id);go('plots');$('#fname').value=id;$('#ftitle').value=f.title};
+    if(el.querySelector('[data-a=edit]'))el.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind:f.kind,args:f.args};STYLE=JSON.parse(JSON.stringify(f.style));$('#fname')&&($('#fname').value=id);go('plots');$('#fname').value=id;$('#ftitle').value=f.title};
     el.querySelector('[data-a=rename]').onclick=async()=>{const t=prompt('Slide title',f.title);if(t==null)return;PJ.figures=(await jpost('/api/figures/update',{titles:[{id,title:t}]})).figures;gallery(box,selectable)};
     el.querySelector('[data-a=del]').onclick=async()=>{if(!confirm('Remove this figure from the list? (Tick OK, then choose whether to delete the files too.)'))return;const df=confirm('Also delete the image files from disk?');PJ.figures=(await jpost('/api/figures/update',{delete:[id],delete_files:df})).figures;REPORT_SEL=(REPORT_SEL||[]).filter(x=>x!==id);gallery(box,selectable);navRender()};
     if(selectable){el.querySelector('.ck').onchange=e=>{REPORT_SEL=REPORT_SEL||[];if(e.target.checked)REPORT_SEL.push(id);else REPORT_SEL=REPORT_SEL.filter(x=>x!==id);gallery(box,true)};
@@ -666,8 +671,10 @@ function renderReport(m){
   if(REPORT_SEL===null)REPORT_SEL=(PJ.figures||[]).map(f=>f.id);
   const gb=PJ.params.markers.groupby||CK(),labs=Object.keys(PJ.labels||{});
   m.innerHTML=`<div class="card"><h2>Figures for the report</h2><p class="d">Tick the figures to include. Drag to change their order; the number shows the slide order. Each becomes one slide with its title and a caption of the settings that made it.</p>
-   <div class="row" style="margin-bottom:10px"><button class="btn" id="stdFigs" title="QC, normalization, PCA, integration, clustering and marker figures with the project style">Make standard figures</button><button class="btn sm" id="selAll">Select all</button><button class="btn sm" id="selNone">Select none</button></div><div class="gal" id="rgal"></div></div>
+   <div class="row" style="margin-bottom:10px"><button class="btn pri" id="saveAllFigs" title="Every figure every step shows (with your Plot studio edits), saved as PNG / PDF / SVG into figures/ and added here">Save all figures (every step)</button><button class="btn" id="stdFigs" title="QC, normalization, PCA, integration, clustering and marker figures with the project style">Make standard figures</button><button class="btn sm" id="selAll">Select all</button><button class="btn sm" id="selNone">Select none</button></div><div class="gal" id="rgal"></div></div>
+  ${panelsCard()}
   <div class="card"><h2>Report options</h2>${hlp('report_options')}<div class="fgrid">
+   <label class="f">PowerPoint template<select id="r_tpl"><option value="">ursoUMAP style (no template)</option>${(PJ.templates||[]).map(t=>`<option ${localStorage.getItem('um-tpl')===t?'selected':''}>${esc(t)}</option>`).join('')}</select><span class="hint">Your own .pptx or .potx: slides use its layouts, fonts, colours and logo. <a href="#" id="tplUp">Add a template…</a><input type="file" id="tplFile" accept=".pptx,.potx" style="display:none"></span></label>
    <label class="f">Title<input type="text" id="r_title" placeholder="${esc(PJ.name)}: single-cell analysis"></label><label class="f">Subtitle<input type="text" id="r_sub" placeholder="cells · genes · clusters"></label><label class="f">Author<input type="text" id="r_author" value="${esc(localStorage.getItem('um-author')||'')}"></label>
    <label class="f">File name<input type="text" id="r_file" placeholder="${esc(PJ.name.replace(/[^A-Za-z0-9._-]+/g,'_'))}_report"></label>
    <div class="fld"><label class="chk"><input type="checkbox" id="r_ts" checked>Title slide</label></div><div class="fld"><label class="chk"><input type="checkbox" id="r_sum" checked>Data summary (cells per step and sample)</label></div>
@@ -690,11 +697,38 @@ function renderReport(m){
   gallery($('#rgal'),true);
   $('#selAll').onclick=()=>{REPORT_SEL=PJ.figures.map(f=>f.id);gallery($('#rgal'),true)};$('#selNone').onclick=()=>{REPORT_SEL=[];gallery($('#rgal'),true)};
   $('#stdFigs').onclick=async()=>{const r=await jpost('/api/plot/standard',{});follow(r.job,()=>{REPORT_SEL=PJ.figures.map(f=>f.id);go('report')})};
-  $('#buildRep').onclick=async()=>{localStorage.setItem('um-author',$('#r_author').value);const ids=(PJ.figures||[]).map(f=>f.id).filter(x=>REPORT_SEL.includes(x));
-    const opt={title:$('#r_title').value,subtitle:$('#r_sub').value,author:$('#r_author').value,file_name:$('#r_file').value,title_slide:$('#r_ts').checked,summary_slide:$('#r_sum').checked,params_slide:$('#r_par').checked,captions:$('#r_cap').checked,marker_slides:$('#r_mk').checked,marker_groupby:$('#r_mgb').value,marker_top:+$('#r_mtop').value,clusters_per_slide:+$('#r_mcps').value,label_col:$('#r_lab').value};
+  $('#saveAllFigs').onclick=async()=>{const r=await jpost('/api/figures/save_all',{});follow(r.job,async()=>{await refresh();REPORT_SEL=PJ.figures.map(f=>f.id);go('report')})};
+  $('#tplUp').onclick=e=>{e.preventDefault();$('#tplFile').click()};
+  $('#tplFile').onchange=async()=>{const f=$('#tplFile').files[0];if(!f)return;const fd=new FormData();fd.append('file',f);
+    try{const r=await (await api('/api/report/template',{method:'POST',body:fd})).json();if(r.error)throw new Error(r.error);PJ.templates=r.templates;localStorage.setItem('um-tpl',r.name);toast('Template added: '+r.name);go('report')}catch(e){toast(e.message,1)}};
+  wirePanels();
+  $('#buildRep').onclick=async()=>{localStorage.setItem('um-author',$('#r_author').value);localStorage.setItem('um-tpl',$('#r_tpl').value);const ids=(PJ.figures||[]).map(f=>f.id).filter(x=>REPORT_SEL.includes(x));
+    const opt={title:$('#r_title').value,subtitle:$('#r_sub').value,author:$('#r_author').value,file_name:$('#r_file').value,title_slide:$('#r_ts').checked,summary_slide:$('#r_sum').checked,params_slide:$('#r_par').checked,captions:$('#r_cap').checked,template:$('#r_tpl').value,marker_slides:$('#r_mk').checked,marker_groupby:$('#r_mgb').value,marker_top:+$('#r_mtop').value,clusters_per_slide:+$('#r_mcps').value,label_col:$('#r_lab').value};
     const r=await jpost('/api/report',{ids,options:opt});follow(r.job,j=>{if(j.status==='done'&&j.result){const rel=j.result.replace(PJ.outdir+'/','');$('#repOut').innerHTML=`<a href="/api/file?path=${encodeURIComponent(rel)}">Download ${esc(rel.split('/').pop())}</a>`}})};
   $('#pkgDocx').onclick=()=>pkgReport('docx','#pkgOut',$('#pkgAll').checked);$('#pkgPdf').onclick=()=>pkgReport('pdf','#pkgOut',$('#pkgAll').checked);
   $('#expH5').onclick=async()=>{const r=await jpost('/api/export',{rds:false});follow(r.job)};$('#expRds').onclick=async()=>{const r=await jpost('/api/export',{rds:true});follow(r.job)};
+}
+
+/* multi-panel figures: Figure 1 with panels A, B, C … and an automatic legend */
+let PANEL_SEL=[];
+function panelsCard(){const figs=(PJ.figures||[]).filter(f=>f.kind!=='composite'),comps=(PJ.figures||[]).filter(f=>f.kind==='composite');
+  const next=comps.length?Math.max(...comps.map(f=>+f.id.split('_')[1]||0))+1:1;PANEL_SEL=PANEL_SEL.filter(id=>figs.some(f=>f.id===id));
+  return `<div class="card"><h2>Multi-panel figures (Figure 1, 2 …)</h2><p class="d">Put saved figures together as one figure, like a paper figure: click the figures in the order you want them; they get the panel letters A, B, C … The title and the legend “(A) … (B) …” are written from the real settings and numbers (results only, no cell-type calls); type your own to replace them. Each figure is saved as PNG and PDF, goes into the report list above as one slide with its legend, and the PDF below puts each figure on its own page.</p>
+   <div class="pgrid" id="pnlList">${figs.length?figs.map(f=>{const i=PANEL_SEL.indexOf(f.id);return `<label class="pnl ${i>=0?'on':''}" data-id="${esc(f.id)}"><img src="/api/figure/${encodeURIComponent(f.id)}/png?v=${encodeURIComponent(f.at)}" loading="lazy"><span class="pl">${i>=0?String.fromCharCode(65+i):''}</span><span class="pt">${esc(f.title)}</span></label>`}).join(''):'<p class="hint">Save some figures first (Save all figures, above).</p>'}</div>
+   <div class="fgrid" style="margin-top:10px"><label class="f">Figure number<input type="number" id="pn_num" value="${next}" min="1"></label><label class="f">Panels per row<select id="pn_cols"><option value="">automatic</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+   <label class="f" style="grid-column:span 2">Title<input type="text" id="pn_title" placeholder="automatic, from what the panels show"></label>
+   <label class="f" style="grid-column:1/-1">Legend<textarea id="pn_leg" rows="2" placeholder="automatic: (A) … (B) … from each panel's settings and results"></textarea></label></div>
+   <div class="runbar"><button class="btn pri" id="pnGo">Make figure</button><button class="btn" id="pnClear">Clear the panels</button>${comps.length?`<button class="btn" id="pnPdf">All figures as one PDF (one per page)</button>`:''}<span id="pnOut" class="out">${PJ.figures_pdf?`<a href="/api/file?path=${encodeURIComponent('figures/Figures.pdf')}">Figures.pdf</a>`:''}</span></div>
+   ${comps.map(f=>`<div class="comp"><b>${esc(f.title)}</b> <span class="hint">panels ${(f.panels||[]).map((x,i)=>String.fromCharCode(65+i)).join(', ')} · <a href="/api/figure/${encodeURIComponent(f.id)}/png">PNG</a> · <a href="/api/figure/${encodeURIComponent(f.id)}/pdf?dl=1">PDF</a> · <a href="#" data-redo="${esc(f.id)}">use these panels again</a></span><p class="hint" style="margin:4px 0 0">${esc(f.caption)}</p></div>`).join('')}</div>`}
+function wirePanels(){
+  $$('#pnlList .pnl').forEach(el=>el.onclick=e=>{e.preventDefault();const id=el.dataset.id;PANEL_SEL=PANEL_SEL.includes(id)?PANEL_SEL.filter(x=>x!==id):[...PANEL_SEL,id];
+    $$('#pnlList .pnl').forEach(x=>{const i=PANEL_SEL.indexOf(x.dataset.id);x.classList.toggle('on',i>=0);x.querySelector('.pl').textContent=i>=0?String.fromCharCode(65+i):''})});
+  $('#pnClear').onclick=()=>{PANEL_SEL=[];go('report')};
+  $$('[data-redo]').forEach(a=>a.onclick=e=>{e.preventDefault();const f=PJ.figures.find(x=>x.id===a.dataset.redo);PANEL_SEL=[...(f.panels||[])];go('report');$('#pn_num').value=f.id.split('_')[1];$('#pn_title').value=f.short_title||''});
+  $('#pnGo').onclick=async()=>{if(!PANEL_SEL.length)return toast('Click the figures to use as panels first',1);
+    try{const r=await jpost('/api/figures/compose',{ids:PANEL_SEL,number:+$('#pn_num').value||null,title:$('#pn_title').value.trim(),ncols:+$('#pn_cols').value||null,legend:$('#pn_leg').value.trim()});
+      PJ.figures=r.figures;REPORT_SEL=[...(REPORT_SEL||[]).filter(x=>x!==r.figure.id),r.figure.id];PANEL_SEL=[];toast(`${r.figure.title.split('.')[0]} saved`);go('report')}catch(e){toast(e.message,1)}};
+  if($('#pnPdf'))$('#pnPdf').onclick=async()=>{try{const r=await jpost('/api/figures/pdf',{});PJ.figures_pdf=true;$('#pnOut').innerHTML=`<a href="/api/file?path=${encodeURIComponent(r.path)}">Download Figures.pdf</a>`}catch(e){toast(e.message,1)}};
 }
 
 /* ------------------------------------------------------------------ subset & recluster */

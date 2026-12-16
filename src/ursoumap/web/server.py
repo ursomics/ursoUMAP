@@ -58,6 +58,10 @@ def create_app(token: str | None = None) -> Flask:
         return send_from_directory(STATIC, f"{name}.{ext}")
 
     # ------------------------------------------------------------------ state
+    def _templates(p):
+        from ..report import templates
+        return templates(p)
+
     def project_state(p: Project):
         a = p.adata
         return dict(params=p.params, status=p.status(), about={s['key']: p.about_numbers(s['key']) for s in S.STEPS}, done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, preview_edits=p.preview_edits, autosave=p.autosave, latest={f: p.latest_file(f).name for f in ("h5ad", "rds")}, inspect=_clean(p.inspect_info) if p.inspect_info else None, has_obs=p.meta_target() is not None, style=p.style,
@@ -66,6 +70,7 @@ def create_app(token: str | None = None) -> Flask:
                     obs=p.obs_columns(), bases=p.bases(), layers=list(a.layers) if a is not None else [],
                     tables=sorted(str(x.relative_to(p.outdir)) for x in (p.outdir / "tables").glob("*") if x.is_file()) if (p.outdir / "tables").exists() else [],
                     reports=sorted(str(x.relative_to(p.outdir)) for x in (p.outdir / "report").glob("*.pptx")) if (p.outdir / "report").exists() else [],
+                    templates=_templates(p), figures_pdf=(p.outdir / "figures" / "Figures.pdf").exists(),
                     exports=sorted(str(x.relative_to(p.outdir)) for x in [*p.outdir.glob("*_final.*"), *p.outdir.glob("*_latest.h5ad"), *p.outdir.glob("*_latest.rds")]) if p.outdir.exists() else [],
                     pkg_reports=sorted(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else [],
                     urso=_clean(dict(a.uns.get("urso", {}))) if a is not None else {})
@@ -382,6 +387,50 @@ def create_app(token: str | None = None) -> Flask:
         p = P()
         j = start_job("Make standard figures", lambda: len(standard_figures(p)), p)
         return jsonify(job=j.id)
+
+    @app.post("/api/figures/save_all")
+    def figures_save_all():
+        """Save every step's figure (with its Plot studio edits) into figures/ and the report list."""
+        from ..report.panels import save_all
+        p = P()
+        j = start_job("Save all figures", lambda: len(save_all(p)[0]), p)
+        return jsonify(job=j.id)
+
+    @app.post("/api/figures/compose")
+    def figures_compose():
+        """Multi-panel figure. Body {ids (panel order), number, title, ncols, legend}; empty title / legend are written automatically."""
+        from ..report.panels import compose
+        d = request.get_json() or {}
+        p = P()
+        try:
+            rec = compose(p, d.get("ids") or [], d.get("number") or None, d.get("title") or "", d.get("ncols") or None, d.get("legend") or "")
+        except Exception as e:
+            return err(e)
+        return jsonify(figure=rec, figures=p.figures)
+
+    @app.post("/api/figures/pdf")
+    def figures_pdf_():
+        """figures/Figures.pdf: every multi-panel figure on its own page with its title and legend."""
+        from ..report.panels import figures_pdf
+        p = P()
+        try:
+            out = figures_pdf(p)
+        except Exception as e:
+            return err(e)
+        return jsonify(path=str(Path(out).relative_to(p.outdir)))
+
+    @app.post("/api/report/template")
+    def report_template():
+        """Upload a PowerPoint template (.pptx or .potx) for the report."""
+        from ..report import add_template, templates
+        p = P(); fobj = request.files.get("file")
+        if not fobj:
+            return err("No file")
+        try:
+            name = add_template(p, fobj.filename, fobj.read())
+        except Exception as e:
+            return err(e)
+        return jsonify(name=name, templates=templates(p))
 
     @app.post("/api/style")
     def style():

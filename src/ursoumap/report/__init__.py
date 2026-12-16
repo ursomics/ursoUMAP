@@ -12,12 +12,72 @@ DARK = (0x1F, 0x23, 0x28)
 MUTE = (0x6B, 0x72, 0x80)
 
 DEFAULTS = dict(title="", subtitle="", author="", title_slide=True, summary_slide=True, params_slide=True, marker_slides=True,
-                marker_groupby="", marker_top=10, clusters_per_slide=8, label_col="", captions=True, extra_images=[], file_name="")
+                marker_groupby="", marker_top=10, clusters_per_slide=8, label_col="", captions=True, extra_images=[], file_name="", template="")
+
+TEMPLATE_DIR = ("report", "templates")
 
 
 def _rgb(t):
     from pptx.dml.color import RGBColor
     return RGBColor(*t)
+
+
+def templates(p):
+    """PowerPoint templates added to this project (report/templates)."""
+    d = p.outdir.joinpath(*TEMPLATE_DIR)
+    return sorted(str(f.name) for f in d.glob("*") if f.suffix.lower() in (".pptx", ".potx")) if d.exists() else []
+
+
+def add_template(p, src, data=None):
+    """Copy a .pptx / .potx into report/templates (or write `data` bytes under the name `src`). Returns the file name."""
+    from ..project import slug
+    name = Path(src).name
+    if Path(name).suffix.lower() not in (".pptx", ".potx"):
+        raise ValueError("A template must be a .pptx or .potx file.")
+    out = p.outdir.joinpath(*TEMPLATE_DIR, slug(Path(name).stem) + Path(name).suffix.lower()); out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data if data is not None else Path(src).read_bytes())
+    _open_template(out)   # fails here, not at build time, if it is not a PowerPoint file
+    return out.name
+
+
+def _open_template(path):
+    """Presentation from a .pptx or .potx template, with its own slides removed (its masters, layouts, fonts, colours and logo stay)."""
+    import io, zipfile
+    from pptx import Presentation
+    path = Path(path)
+    if path.suffix.lower() == ".potx":   # python-pptx opens .pptx only: relabel the template's main part
+        buf = io.BytesIO()
+        with zipfile.ZipFile(path) as zi, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zo:
+            for it in zi.infolist():
+                b = zi.read(it.filename)
+                if it.filename == "[Content_Types].xml":
+                    b = b.replace(b"presentationml.template.main+xml", b"presentationml.presentation.main+xml")
+                zo.writestr(it, b)
+        buf.seek(0); prs = Presentation(buf)
+    else:
+        prs = Presentation(str(path))
+    lst = prs.slides._sldIdLst
+    for sid in list(lst):
+        prs.part.drop_rel(sid.rId); lst.remove(sid)
+    return prs
+
+
+def _layout(prs, *names, fallback=None):
+    for n in names:
+        for l in prs.slide_layouts:
+            if l.name.lower() == n.lower():
+                return l
+    ls = list(prs.slide_layouts)
+    return ls[fallback] if fallback is not None and fallback < len(ls) else ls[-1]
+
+
+def _clear_placeholders(slide, keep_title=True):
+    """Remove empty placeholders a template layout adds ("Click to add text"), keeping the title."""
+    for ph in list(slide.placeholders):
+        if keep_title and ph.placeholder_format.type is not None and "TITLE" in str(ph.placeholder_format.type) and ph.placeholder_format.idx == 0:
+            continue
+        if not (ph.has_text_frame and ph.text_frame.text.strip()):
+            ph._element.getparent().remove(ph._element)
 
 
 def build(p, figure_ids, options=None, out=None, log=None):
@@ -26,59 +86,104 @@ def build(p, figure_ids, options=None, out=None, log=None):
     from PIL import Image
     o = dict(DEFAULTS); o.update(options or {})
     log = log or p.log
-    prs = Presentation(); prs.slide_width = Inches(13.333); prs.slide_height = Inches(7.5)
-    blank = prs.slide_layouts[6]
+    tpl = None
+    if o.get("template"):
+        tpl = Path(o["template"])
+        tpl = tpl if tpl.is_absolute() else p.outdir.joinpath(*TEMPLATE_DIR, tpl.name)
+        if not tpl.exists():
+            raise FileNotFoundError(f"Template not found: {tpl}")
+    if tpl:
+        prs = _open_template(tpl); log(f"Using the template {tpl.name}")
+        content = _layout(prs, "Title Only", "Title only", fallback=5)
+        blank_l = _layout(prs, "Blank", fallback=6)
+        title_l = _layout(prs, "Title Slide", fallback=0)
+    else:
+        prs = Presentation(); prs.slide_width = Inches(13.333); prs.slide_height = Inches(7.5)
+        content = blank_l = title_l = prs.slide_layouts[6]
+    blank = content
     W, H = prs.slide_width, prs.slide_height
 
     def text(slide, x, y, w, h, s, size=18, bold=False, color=DARK, align=None):
         tb = slide.shapes.add_textbox(x, y, w, h); tf = tb.text_frame; tf.word_wrap = True
         for i, line in enumerate(str(s).split("\n")):
             para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
-            r = para.add_run(); r.text = line; r.font.size = Pt(size); r.font.bold = bold; r.font.color.rgb = _rgb(color); r.font.name = "Arial"
+            r = para.add_run(); r.text = line; r.font.size = Pt(size); r.font.bold = bold
+            if not tpl:   # with a template, its theme fonts and colours apply
+                r.font.color.rgb = _rgb(color); r.font.name = "Arial"
+            elif color == MUTE:
+                r.font.color.rgb = _rgb(color)
             if align:
                 para.alignment = align
         return tb
 
     def header(slide, title, sub=""):
-        bar = slide.shapes.add_shape(1, 0, 0, W, Inches(0.12)); bar.fill.solid(); bar.fill.fore_color.rgb = _rgb(ACCENT); bar.line.fill.background()
-        text(slide, Inches(0.5), Inches(0.25), W - Inches(1), Inches(0.7), title, 26, True)
+        if tpl:
+            if slide.shapes.title is not None:
+                slide.shapes.title.text = title
+            else:
+                text(slide, Inches(0.5), Inches(0.25), W - Inches(1), Inches(0.7), title, 26, True)
+            _clear_placeholders(slide)
+        else:
+            bar = slide.shapes.add_shape(1, 0, 0, W, Inches(0.12)); bar.fill.solid(); bar.fill.fore_color.rgb = _rgb(ACCENT); bar.line.fill.background()
+            text(slide, Inches(0.5), Inches(0.25), W - Inches(1), Inches(0.7), title, 26, True)
+        top = Inches(1.05)
+        if tpl and slide.shapes.title is not None:   # content goes under the template's own title box
+            t_ = slide.shapes.title; top = max(top, t_.top + t_.height + Inches(0.1)) if t_.top is not None and t_.height is not None else top
         if sub:
-            text(slide, Inches(0.5), Inches(0.85), W - Inches(1), Inches(0.4), sub, 13, False, MUTE)
+            sy = Inches(0.85) if top <= Inches(1.05) else top
+            text(slide, Inches(0.5), sy, W - Inches(1), Inches(0.4), sub, 13, False, MUTE)
+            top = max(Inches(1.3), sy + Inches(0.45))
         foot = f"{p.name}" + (f" · {p.branch}" if p.branch else "") + f" · ursoUMAP · {time.strftime('%Y-%m-%d')}"
         text(slide, Inches(0.5), H - Inches(0.45), W - Inches(1), Inches(0.3), foot, 9, False, MUTE)
+        return top
 
     a = p.adata
     n_slides = 0
     if o["title_slide"]:
-        s = prs.slides.add_slide(blank)
-        bg = s.shapes.add_shape(1, 0, 0, W, H); bg.fill.solid(); bg.fill.fore_color.rgb = _rgb((0xF6, 0xF4, 0xF0)); bg.line.fill.background()
-        bar = s.shapes.add_shape(1, Inches(0.8), Inches(2.6), Inches(1.2), Inches(0.1)); bar.fill.solid(); bar.fill.fore_color.rgb = _rgb(ACCENT); bar.line.fill.background()
-        text(s, Inches(0.8), Inches(2.8), W - Inches(1.6), Inches(1.2), o["title"] or f"{p.name}: single-cell analysis", 40, True)
+        ttl = o["title"] or f"{p.name}: single-cell analysis"
         sub = o["subtitle"] or (f"{a.n_obs:,} cells · {a.n_vars:,} genes" + (f" · {a.obs[_ck(a)].nunique()} clusters" if _ck(a) in a.obs else ""))
-        text(s, Inches(0.8), Inches(4.0), W - Inches(1.6), Inches(0.6), sub, 18, False, MUTE)
-        text(s, Inches(0.8), Inches(4.6), W - Inches(1.6), Inches(0.6), (o["author"] + " · " if o["author"] else "") + time.strftime("%d %B %Y"), 14, False, MUTE)
+        by = (o["author"] + " · " if o["author"] else "") + time.strftime("%d %B %Y")
+        if tpl:
+            s = prs.slides.add_slide(title_l)
+            phs = {ph.placeholder_format.idx: ph for ph in s.placeholders}
+            if 0 in phs:
+                phs[0].text = ttl
+            else:
+                text(s, Inches(0.8), Inches(2.8), W - Inches(1.6), Inches(1.2), ttl, 40, True)
+            if 1 in phs:
+                phs[1].text = f"{sub}\n{by}"
+            else:
+                text(s, Inches(0.8), Inches(4.0), W - Inches(1.6), Inches(1.0), f"{sub}\n{by}", 18, False, MUTE)
+            _clear_placeholders(s)
+        else:
+            s = prs.slides.add_slide(blank)
+            bg = s.shapes.add_shape(1, 0, 0, W, H); bg.fill.solid(); bg.fill.fore_color.rgb = _rgb((0xF6, 0xF4, 0xF0)); bg.line.fill.background()
+            bar = s.shapes.add_shape(1, Inches(0.8), Inches(2.6), Inches(1.2), Inches(0.1)); bar.fill.solid(); bar.fill.fore_color.rgb = _rgb(ACCENT); bar.line.fill.background()
+            text(s, Inches(0.8), Inches(2.8), W - Inches(1.6), Inches(1.2), ttl, 40, True)
+            text(s, Inches(0.8), Inches(4.0), W - Inches(1.6), Inches(0.6), sub, 18, False, MUTE)
+            text(s, Inches(0.8), Inches(4.6), W - Inches(1.6), Inches(0.6), by, 14, False, MUTE)
         n_slides += 1
     if o["summary_slide"]:
-        s = prs.slides.add_slide(blank); header(s, "Data summary", str(p.params["data"].get("path", "")))
+        s = prs.slides.add_slide(blank); y0 = header(s, "Data summary", str(p.params["data"].get("path", "")))
         rows = [("Step", "Result")] + [(S.STEP[k]["title"], ("(stale) " if v.get("stale") else "") + str(v.get("summary", ""))) for k, v in p.done.items() if k in S.STEP]
-        _table(s, rows, Inches(0.5), Inches(1.4), W - Inches(1), [Inches(3.2), W - Inches(4.2)], 12)
+        _table(s, rows, Inches(0.5), max(Inches(1.4), y0), W - Inches(1), [Inches(3.2), W - Inches(4.2)], 12)
         qs = p.outdir / "tables" / "qc_summary.csv"
         if qs.exists():
             q = pd.read_csv(qs)
             if len(q) <= 12:
-                s2 = prs.slides.add_slide(blank); header(s2, "Cells per sample", "Before and after quality control")
-                _table(s2, [tuple(q.columns)] + [tuple(str(x) for x in r) for r in q.values], Inches(0.5), Inches(1.4), W - Inches(1), None, 12)
+                s2 = prs.slides.add_slide(blank); y2 = header(s2, "Cells per sample", "Before and after quality control")
+                _table(s2, [tuple(q.columns)] + [tuple(str(x) for x in r) for r in q.values], Inches(0.5), max(Inches(1.4), y2), W - Inches(1), None, 12)
                 n_slides += 1
         n_slides += 1
     if o["params_slide"]:
-        s = prs.slides.add_slide(blank); header(s, "Settings", "What was run, with which settings")
+        s = prs.slides.add_slide(blank); y0 = header(s, "Settings", "What was run, with which settings")
         lines = []
         for k in S.STEP_KEYS:
             if k in p.done and not p.done[k].get("skipped"):
                 prm = p.done[k].get("params", p.params[k])
                 show = {f["key"]: prm.get(f["key"]) for f in S.STEP[k]["fields"] if f["key"] not in ("outdir", "checkpoints", "path", "name")}
                 lines.append((S.STEP[k]["title"], "; ".join(f"{kk}={_fmt(v)}" for kk, v in show.items())))
-        _table(s, [("Step", "Settings")] + lines, Inches(0.5), Inches(1.4), W - Inches(1), [Inches(3.0), W - Inches(4.0)], 10)
+        _table(s, [("Step", "Settings")] + lines, Inches(0.5), max(Inches(1.4), y0), W - Inches(1), [Inches(3.0), W - Inches(4.0)], 10)
         n_slides += 1
     figs = {f["id"]: f for f in p.figures}
     marker_done = False
@@ -91,10 +196,16 @@ def build(p, figure_ids, options=None, out=None, log=None):
         png = f["files"].get("png")
         if not png or not Path(png).exists():
             log(f"No PNG for {fid}, skipped"); continue
-        s = prs.slides.add_slide(blank); header(s, f.get("title") or fid)
-        _picture(s, png, Inches(0.5), Inches(1.05), W - Inches(1), H - Inches(1.05) - Inches(0.55 if o["captions"] else 0.4) - Inches(0.35))
-        if o["captions"] and f.get("caption"):
-            text(s, Inches(0.5), H - Inches(0.85), W - Inches(1), Inches(0.35), f["caption"], 11, False, MUTE)
+        s = prs.slides.add_slide(blank); y0 = header(s, f.get("title") or fid)
+        cap = o["captions"] and f.get("caption")
+        if f.get("kind") == "composite" and cap:   # a multi-panel figure: its legend (A) … (B) … under it, smaller
+            lines = max(2, min(7, len(f["caption"]) // 230 + 1)); ch = Inches(0.19 * lines + 0.1)
+            _picture(s, png, Inches(0.5), y0, W - Inches(1), H - y0 - ch - Inches(0.55))
+            text(s, Inches(0.5), H - ch - Inches(0.45), W - Inches(1), ch, f["caption"], 9, False, MUTE)
+        else:
+            _picture(s, png, Inches(0.5), y0, W - Inches(1), H - y0 - Inches(0.55 if cap else 0.4) - Inches(0.35))
+            if cap:
+                text(s, Inches(0.5), H - Inches(0.85), W - Inches(1), Inches(0.35), f["caption"], 11, False, MUTE)
         n_slides += 1
     for img in o.get("extra_images") or []:
         if Path(img).exists():
