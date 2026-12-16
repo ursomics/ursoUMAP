@@ -88,6 +88,12 @@ def create_app(token: str | None = None) -> Flask:
                     pkg_reports=_vis(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else [],
                     urso=_clean(dict(a.uns.get("urso", {}))) if a is not None else {})
 
+    @app.get("/manual")
+    def manual():
+        from flask import send_file
+        from ..manual import PDF
+        return send_file(str(PDF), mimetype="application/pdf")
+
     @app.get("/api/state")
     def state():
         from ..tools import describe, install_info

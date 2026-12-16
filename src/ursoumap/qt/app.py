@@ -576,7 +576,7 @@ class Main(QMainWindow):
         v.addSeparator()
         v.addAction("Zoom in", lambda: self.zoom(1), QKeySequence.ZoomIn); v.addAction("Zoom out", lambda: self.zoom(-1), QKeySequence.ZoomOut)
         v.addAction("Default size", lambda: self.zoom(0), QKeySequence("Ctrl+0"))
-        h = mb.addMenu("&Help"); h.addAction("Open web UI in browser", self.open_web); h.addAction("About ursoUMAP", self.about)
+        h = mb.addMenu("&Help"); h.addAction("User manual (PDF)", self.open_manual); h.addAction("Open web UI in browser", self.open_web); h.addAction("About ursoUMAP", self.about)
 
     def zoom(self, d):
         f = QApplication.instance().font()
@@ -623,6 +623,13 @@ class Main(QMainWindow):
     def about(self):
         QMessageBox.about(self, "ursoUMAP", f"<b>ursoUMAP {__version__}</b><br>QC, integration, clustering, markers, figures and PPTX reports "
                                             "from Scanpy .h5ad or Seurat .rds.<br><br>© 2026 J. Ursus (@ursomics). MIT licence.")
+
+    def open_manual(self):
+        from ..manual import open_manual
+        try:
+            open_manual()
+        except Exception as e:
+            QMessageBox.warning(self, "User manual", str(e))
 
     def open_web(self):
         import subprocess

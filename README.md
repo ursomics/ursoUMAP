@@ -15,6 +15,8 @@ A desktop app, a web UI and a command line, laid out like [ursoDATA](https://git
 <img src="docs/images/desktop-clustering.png" alt="ursoUMAP desktop app" width="49%"> <img src="docs/images/web-plot-studio.png" alt="ursoUMAP web UI, plot studio" width="49%">
 </p>
 
+**📖 [User manual](docs/MANUAL.md)** ([PDF](docs/MANUAL.pdf)): install, every step and setting with its default, the tools, method guidance, troubleshooting, FAQ and citations. In the app: *Help → User manual*, the sidebar's **User manual** button (web), or `um manual`.
+
 ## What it does
 
 | Step | Details |
@@ -60,6 +62,7 @@ um desktop    # desktop app (Qt); on macOS it opens through ~/Applications/ursoU
 um make-launcher   # macOS: rebuild ursoUMAP.app by hand (um desktop --here runs without it)
 um web        # web UI at http://127.0.0.1:8766  (ursoDATA uses 8765, so both can run)
 um demo       # synthetic PBMC-like data → full run → figures → PPTX, in ~1 minute
+um manual     # open the user manual (PDF)
 ```
 
 **Command line:**

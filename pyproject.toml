@@ -26,4 +26,4 @@ ursoumap = "ursoumap.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 [tool.setuptools.package-data]
-ursoumap = ["web/static/*", "R/*.R"]
+ursoumap = ["web/static/*", "R/*.R", "manual/*.pdf", "manual/*.md"]

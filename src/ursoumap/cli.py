@@ -43,6 +43,7 @@ def main(argv=None):
     fg.add_argument("--style", default="{}", help="JSON, e.g. '{\"dpi\":600,\"fmt\":[\"pdf\"],\"axes\":\"arrows\"}'"); fg.add_argument("--name")
     ex = sub.add_parser("export", help="write final.h5ad (and .rds)"); ex.add_argument("project"); ex.add_argument("--rds", action="store_true")
     sub.add_parser("tools", help="show which optional packages are installed")
+    mn = sub.add_parser("manual", help="open the user manual (PDF; --md for the Markdown file)"); mn.add_argument("--md", action="store_true")
     d = sub.add_parser("demo", help="synthetic data → full run → figures → report"); d.add_argument("-o", "--outdir", default="ursoumap_demo")
     w = sub.add_parser("web", help="start the web UI"); w.add_argument("--host", default="127.0.0.1"); w.add_argument("--port", type=int, default=8766)
     w.add_argument("--no-browser", action="store_true")
@@ -99,6 +100,9 @@ def main(argv=None):
         print(PL.save_figure(p, a.kind, json.loads(a.args), {**p.style, **json.loads(a.style)}, name=a.name)["files"])
     elif a.cmd == "export":
         p = Project.load(a.project, log=print); _export(p, a.rds)
+    elif a.cmd == "manual":
+        from .manual import open_manual
+        print(open_manual("md" if a.md else "pdf"))
     elif a.cmd == "tools":
         from .tools import detect, describe
         d = describe()
