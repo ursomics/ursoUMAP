@@ -421,6 +421,30 @@ def create_app(token: str | None = None) -> Flask:
             return err(e)
         return jsonify(path=str(Path(out).relative_to(p.outdir)))
 
+    @app.post("/api/figures/pptx")
+    def figures_pptx_():
+        """figures/Figures.pptx: every multi-panel figure as a slide, its write-up in the speaker notes."""
+        from ..report.panels import figures_pptx
+        p = P()
+        try:
+            out = figures_pptx(p)
+        except Exception as e:
+            return err(e)
+        return jsonify(path=str(Path(out).relative_to(p.outdir)))
+
+    @app.get("/api/table_preview")
+    def table_preview_():
+        """First rows of a table in the project folder (tables/...), for the preview under Tables."""
+        from ..report.panels import table_preview
+        p = P()
+        f = (p.outdir / (request.args.get("path") or "")).resolve()
+        if not str(f).startswith(str(p.outdir.resolve())) or not f.is_file():
+            return err(ValueError("No such table"))
+        try:
+            return jsonify(table_preview(f))
+        except Exception as e:
+            return err(e)
+
     @app.post("/api/figures/texts")
     def figures_texts():
         """Edit the write-up of a multi-panel figure. Body {id, summary, key_findings (list or lines), results, caption}."""

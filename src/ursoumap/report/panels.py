@@ -449,6 +449,27 @@ def set_texts(p, fid, d):
     return f
 
 
+def figures_pptx(p, fig_ids=None, name="Figures"):
+    """Every multi-panel figure as one slide with its legend; summary, key findings and results in the speaker notes."""
+    from . import build
+    figs = _picked(p, fig_ids)
+    return build(p, [f["id"] for f in figs], dict(title_slide=True, summary_slide=False, params_slide=False, marker_slides=False, file_name=name,
+                                                  title=f"{p.name}: figures"), out=p.path("figures", f"{name}.pptx"))
+
+
+def table_preview(path, n=200):
+    """First rows of a table (CSV / TSV / TXT) for a preview: columns, rows as text, and the total number of rows."""
+    import pandas as pd
+    path = Path(path)
+    if path.suffix.lower() not in (".csv", ".tsv", ".txt", ".tab"):
+        raise ValueError("Only .csv, .tsv and .txt tables can be previewed.")
+    sep = "," if path.suffix.lower() == ".csv" else "\t"
+    df = pd.read_csv(path, sep=sep, nrows=n, dtype=str, keep_default_na=False)
+    with open(path, "rb") as fh:
+        total = max(0, sum(1 for _ in fh) - 1)
+    return dict(columns=[str(c) for c in df.columns], rows=df.astype(str).values.tolist(), n_rows=total)
+
+
 def figures_docx(p, fig_ids=None, name="Figures", write=True):
     """One Word file with each multi-panel figure on its own page, manuscript style: the figure, then 'Figure N. Title.' in bold and its
     legend under it."""
@@ -496,23 +517,44 @@ def _picked(p, fig_ids=None):
 
 
 def figures_pdf(p, fig_ids=None, name="Figures"):
-    """One PDF with each figure on its own page: the figure, its title and its legend under it."""
+    """One PDF with each figure on its own page: the figure, its title, its legend, then its summary, key findings and results.
+    Text is set line by line at a fixed spacing and flows onto a new page when it does not fit."""
     import textwrap
+    import matplotlib
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
     from PIL import Image
     figs = _picked(p, fig_ids)
     out = p.path("figures", f"{name}.pdf")
-    import matplotlib
+    W, H, L, B = 8.27, 11.69, 0.6, 0.6
     with matplotlib.rc_context({"font.family": "sans-serif", "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"]}), PdfPages(out) as pdf:
         for f in figs:
             im = Image.open(f["files"]["png"]).convert("RGB")
-            fig = plt.figure(figsize=(8.27, 11.69))   # A4 portrait
-            aw = 0.86; ah = min(0.62, aw * im.height / im.width * 8.27 / 11.69)
-            fig.text(0.07, 0.96, f.get("title", ""), fontsize=13, fontweight="bold", va="top", wrap=True)
-            ax = fig.add_axes([0.07, 0.92 - ah, aw, ah]); ax.imshow(im); ax.set_axis_off()
-            leg = "\n".join(textwrap.wrap(f.get("caption", ""), 105))
-            fig.text(0.07, 0.90 - ah, leg, fontsize=8.5, va="top", linespacing=1.4)
+            fig = plt.figure(figsize=(W, H)); y = H - B   # inches from the bottom
+
+            def line(txt, size, bold=False, gap=1.4):
+                nonlocal fig, y
+                lh = size * gap / 72
+                if y - lh < B:   # next page
+                    pdf.savefig(fig); plt.close(fig); fig = plt.figure(figsize=(W, H)); y = H - B
+                fig.text(L / W, y / H, txt, fontsize=size, fontweight="bold" if bold else "normal", va="top", color="black")
+                y -= lh
+
+            for t in textwrap.wrap(f.get("title", ""), 80):
+                line(t, 13, True)
+            y -= 0.08
+            aw = W - 2 * L; ah = min(H * 0.6, aw * im.height / im.width)
+            ax = fig.add_axes([L / W, (y - ah) / H, aw / W, ah / H]); ax.imshow(im); ax.set_axis_off()
+            y -= ah + 0.15
+            for t in textwrap.wrap(f.get("caption", ""), 118):
+                line(t, 8.5)
+            for head, body in (("Summary", f.get("summary")), ("Key findings", f.get("key_findings")), ("Results", f.get("results"))):
+                if not body:
+                    continue
+                y -= 0.08; line(head, 9.5, True)
+                for item in (body if isinstance(body, list) else [body]):
+                    for i, t in enumerate(textwrap.wrap(("• " if isinstance(body, list) else "") + str(item), 112)):
+                        line(("  " if i and isinstance(body, list) else "") + t, 8.5)
             pdf.savefig(fig); plt.close(fig)
     p.log(f"Wrote {out} ({len(figs)} pages)")
     return str(out)

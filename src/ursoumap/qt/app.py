@@ -1873,7 +1873,6 @@ class Main(QMainWindow):
             bb = QPushButton(t); bb.clicked.connect(lambda _=False, on=on: [self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked) for i in range(self.rep_list.count())])
             row.addWidget(bb)
         row.addStretch(1); cv.addLayout(row); cv.addWidget(self.rep_list); v.addWidget(c)
-        self._panels_card(v)
         c, cv = card("Report options", S.SECTION_HELP["report_options"])
         from ..report import templates as _tpls, add_template
         row = QHBoxLayout(); row.addWidget(QLabel("PowerPoint template")); tplc = QComboBox(); tplc.addItem("ursoUMAP style (no template)", "")
@@ -1922,6 +1921,7 @@ class Main(QMainWindow):
                       if not x.name.endswith("_packages.docx")) if (p.outdir / "report").exists() else []
         if reps:
             l = QLabel("Reports: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in reps)); l.setOpenExternalLinks(True); cv.addWidget(l)
+        self._panels_card(v); self._panels_report_card(v)
         c, cv = card("Package report", "A record of the software behind this analysis, in the style of R's sessionInfo(): operating system and platform, "
                                        "Python and R versions, every Python and R package ursoUMAP uses with its version and whether it is installed (and whether "
                                        "this project used it), and the methods and settings of each step you ran. It lists only the packages this analysis "
@@ -1944,11 +1944,31 @@ class Main(QMainWindow):
         b3 = QPushButton("Show output folder"); b3.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(p.outdir)))); row.addWidget(b3)
         row.addStretch(1); cv.addLayout(row); v.addWidget(c)
         c, cv = card("Tables", f"Marker lists (CSV and TSV) for cell-type annotation, QC and clustering tables, in {p.outdir / 'tables'}.")
-        tl = QListWidget(); tl.setMinimumHeight(220)
+        cv.addWidget(dim("Click a file to preview its first rows below; double-click opens it."))
+        tl = QListWidget(); tl.setMinimumHeight(200)
         for f in sorted((p.outdir / "tables").glob("*")) if (p.outdir / "tables").exists() else []:
             it = QListWidgetItem(f.name); it.setData(Qt.UserRole, str(f)); tl.addItem(it)
         tl.itemDoubleClicked.connect(lambda it: QDesktopServices.openUrl(QUrl.fromLocalFile(it.data(Qt.UserRole))))
-        cv.addWidget(tl); v.addWidget(c)
+        cv.addWidget(tl)
+        info = QLabel(""); info.setOpenExternalLinks(True); cv.addWidget(info)
+        tv = QTableWidget(); tv.setMinimumHeight(320); tv.setEditTriggers(QAbstractItemView.NoEditTriggers); tv.hide(); cv.addWidget(tv)
+
+        def preview(it):
+            from ..report.panels import table_preview
+            try:
+                t = table_preview(it.data(Qt.UserRole))
+            except Exception as e:
+                info.setText(f"Could not read {html_escape(it.text())}: {html_escape(str(e))}"); tv.hide(); return
+            tv.clear(); tv.setColumnCount(len(t["columns"])); tv.setRowCount(len(t["rows"])); tv.setHorizontalHeaderLabels(t["columns"])
+            for i, r in enumerate(t["rows"]):
+                for j, x in enumerate(r):
+                    tv.setItem(i, j, QTableWidgetItem(x))
+            tv.resizeColumnsToContents(); tv.show()
+            info.setText(f"<b>{html_escape(it.text())}</b> · {t['n_rows']:,} rows × {len(t['columns'])} columns"
+                         + (f" · first {len(t['rows'])} shown" if t["n_rows"] > len(t["rows"]) else "")
+                         + f" · <a href='{QUrl.fromLocalFile(it.data(Qt.UserRole)).toString()}'>Open file</a>")
+        tl.itemClicked.connect(preview)
+        v.addWidget(c)
 
     def _edit_write_up(self, f):
         """Edit the legend and write-up of a multi-panel figure (used in the PowerPoint notes and the Word files)."""
@@ -2013,13 +2033,6 @@ class Main(QMainWindow):
         lay_form.changed.connect(lambda: self.settings.setValue("panel_layout", json.dumps(lay_form.values())))
         rst = QPushButton("Journal defaults"); rst.clicked.connect(lambda: (self.settings.remove("panel_layout"), self.go("report")))
         hl = QHBoxLayout(); hl.addWidget(rst); hl.addStretch(1); cv.addLayout(hl)
-        cv.addWidget(QLabel("<b>Summary, key findings and results</b>"))
-        cv.addWidget(dim("Written from this project's numbers and settings, results only (no cell-type calls). They go into the PowerPoint speaker "
-                         "notes and, in Word, under the figure legend. Leave empty for the automatic text; you can edit them after the figure is made."))
-        wu = {}
-        for k_, ph, h_ in (("summary", "Summary: automatic", 46), ("key_findings", "Key findings, one per line: automatic", 60),
-                           ("results", "Results: automatic, a manuscript-style paragraph", 70)):
-            te = QTextEdit(); te.setPlaceholderText(ph); te.setFixedHeight(h_); cv.addWidget(te); wu[k_] = te
         row = QHBoxLayout(); go = primary("Make figure"); clr = QPushButton("Clear the panels"); row.addWidget(go); row.addWidget(clr)
         out = QLabel(""); out.setOpenExternalLinks(True)
 
@@ -2027,33 +2040,47 @@ class Main(QMainWindow):
             if not sel:
                 QMessageBox.information(self, "Multi-panel figure", "Click the figures to use as panels first."); return
             ids, n, t_, k, lg = list(sel), num.value(), ttl.text().strip(), cols.currentData() or None, leg.toPlainText().strip()
-            lay = lay_form.values(); texts = {k_: te.toPlainText().strip() for k_, te in wu.items()}
+            lay = lay_form.values()
             def done(rec):
                 if self.report_sel is not None and rec["id"] not in self.report_sel:
                     self.report_sel.append(rec["id"])
                 self.status.showMessage(f"{rec['title'].split('.')[0]} saved", 8000); self.go("report")
-            self.task(f"Make Figure {n}", lambda: PN.compose(p, ids, n, t_, k, lg, lay, texts), done)
+            self.task(f"Make Figure {n}", lambda: PN.compose(p, ids, n, t_, k, lg, lay), done)
         go.clicked.connect(make); clr.clicked.connect(lambda: (sel.clear(), relabel()))
-        if comps:
-            pb = QPushButton("All figures as one PDF (one per page)")
-            pb.clicked.connect(lambda: self.task("Figures PDF", lambda: PN.figures_pdf(p),
-                                                 lambda f: out.setText(f"<a href='{QUrl.fromLocalFile(f).toString()}'>Open Figures.pdf</a>")))
-            row.addWidget(pb)
-            wb = QPushButton("All figures as one Word file (.docx)")
-            wb.setToolTip("Manuscript style: each figure on its own page with its title, legend, summary, key findings and results")
-            wb.clicked.connect(lambda: self.task("Figures Word file", lambda: PN.figures_docx(p),
-                                                 lambda f: out.setText(f"<a href='{QUrl.fromLocalFile(f).toString()}'>Open Figures.docx</a>")))
-            row.addWidget(wb)
         row.addWidget(out, 1); cv.addLayout(row)
         for f in comps:
             letters = ", ".join(chr(65 + i) for i in range(len(f.get("panels", []))))
             l = QLabel(f"<b>{html_escape(f['title'])}</b> <span style='color:gray'>panels {letters} · "
                        f"<a href='{QUrl.fromLocalFile(f['files']['png']).toString()}'>PNG</a> · "
                        f"<a href='{QUrl.fromLocalFile(f['files'].get('pdf', f['files']['png'])).toString()}'>PDF</a>"
-                       + (f" · {f['size_mm'][0]} × {f['size_mm'][1]} mm" if f.get("size_mm") else "") + "</span><br>"
-                       f"<span style='color:gray'>{html_escape(f.get('caption', ''))}</span>")
+                       + (f" · {f['size_mm'][0]} × {f['size_mm'][1]} mm" if f.get("size_mm") else "") + "</span>")
             l.setWordWrap(True); l.setOpenExternalLinks(True); cv.addWidget(l)
-            eb = QPushButton("Edit summary, key findings and results…"); eb.clicked.connect(lambda _=False, f=f: self._edit_write_up(f))
+        v.addWidget(c)
+
+    def _panels_report_card(self, v):
+        """Multi-panel report: every Figure N as Word / PDF / PowerPoint, and each figure's legend, summary, key findings and results."""
+        p = self.p
+        from ..report import panels as PN
+        comps = [f for f in p.figures if f.get("kind") == "composite"]
+        c, cv = card("Multi-panel report (Word, PowerPoint, PDF)",
+                     "Every multi-panel figure in manuscript style, one per page or slide: the figure, its title and legend, then an automatic "
+                     "Summary, Key findings and Results paragraph written from this project's numbers and settings (results only, no cell-type "
+                     "calls). Word puts them under the legend, PowerPoint in the speaker notes. Edit any text below before building.")
+        if not comps:
+            cv.addWidget(dim("Make a multi-panel figure first (the card above).")); v.addWidget(c); return
+        row = QHBoxLayout(); out = QLabel(""); out.setOpenExternalLinks(True)
+        link = lambda name: (lambda f: out.setText(f"<a href='{QUrl.fromLocalFile(f).toString()}'>Open {name}</a>"))
+        wb = primary("Word file (.docx)"); wb.clicked.connect(lambda: self.task("Figures Word file", lambda: PN.figures_docx(p), link("Figures.docx")))
+        pp = QPushButton("PowerPoint (.pptx)"); pp.clicked.connect(lambda: self.task("Figures PowerPoint", lambda: PN.figures_pptx(p), link("Figures.pptx")))
+        pb = QPushButton("PDF (one per page)"); pb.clicked.connect(lambda: self.task("Figures PDF", lambda: PN.figures_pdf(p), link("Figures.pdf")))
+        for b in (wb, pp, pb):
+            row.addWidget(b)
+        row.addWidget(out, 1); cv.addLayout(row)
+        for f in comps:
+            l = QLabel(f"<b>{html_escape(f['title'])}</b><br><span style='color:gray'>{html_escape(f.get('caption', ''))}</span>"
+                       + (f"<br><i>Summary:</i> {html_escape(f.get('summary', ''))}" if f.get("summary") else ""))
+            l.setWordWrap(True); cv.addWidget(l)
+            eb = QPushButton("Edit legend, summary, key findings and results…"); eb.clicked.connect(lambda _=False, f=f: self._edit_write_up(f))
             hl = QHBoxLayout(); hl.addWidget(eb); hl.addStretch(1); cv.addLayout(hl)
         v.addWidget(c)
 
