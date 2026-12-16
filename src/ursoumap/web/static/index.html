@@ -413,7 +413,7 @@ function pvCard(kind,args0,wide,step){const d=document.createElement('div');d.cl
   preview(kind,args,sty,fitDpi(d.clientWidth-16,(sty||PJ.style||{}).width)).then(url=>{d.querySelector('.msg').outerHTML=`<img src="${url}">`;d.querySelector('img').onclick=()=>zoom(url)}).catch(e=>{d.querySelector('.msg').textContent=e.message});
   d.querySelector('[data-a=save]').onclick=async()=>{try{await jpost('/api/plot/save',{kind,args,style:sty});toast('Saved to figures/');await refresh()}catch(e){toast(e.message,1)}};
   if(ed)d.querySelector('[data-a=reset]').onclick=async()=>{try{const r=await jpost('/api/preview_edit',{key,reset:true});PJ.preview_edits=r.preview_edits;d.replaceWith(pvCard(kind,args0,wide,step))}catch(e){toast(e.message,1)}};
-  d.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind,args:JSON.parse(JSON.stringify(args))};if(sty)STYLE=JSON.parse(JSON.stringify(sty));PENDING_ORIGIN={key,kind};go('plots');
+  d.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind,args:JSON.parse(JSON.stringify(args))};STYLE=JSON.parse(JSON.stringify(sty||PJ.style));PENDING_ORIGIN={key,kind};go('plots');
     if(EDIT_ORIGIN)EDIT_ORIGIN.start=JSON.stringify({a:PLOT.args,s:STYLE})};return d}
 let _rsz=0;window.addEventListener('resize',()=>{clearTimeout(_rsz);_rsz=setTimeout(()=>{if($('#pimg')&&typeof drawPlot==='function')drawPlot()},500)});   // redraw sharp after the window changes size
 function fitDpi(px,widthIn){return Math.max(72,Math.min(500,Math.round(Math.max(px,420)*Math.min(2,Math.max(1,window.devicePixelRatio||1))/Math.max(1,+widthIn||5.5))))}   // drawn at the size it is shown (x2 on Retina)

@@ -17,6 +17,7 @@ from . import __version__
 
 LOCK = threading.RLock()
 SAVE_FORMATS = ("h5ad", "rds")
+STYLE_REV = 2   # 2: the legend of UMAPs is on the right by default (was "on data")
 
 
 def slug(s: str) -> str:
@@ -69,7 +70,7 @@ class Project:
     # ------------------------------------------------------------------ save / load
     def to_dict(self):
         return dict(ursoumap=__version__, params=self.params, done=self.done, figures=self.figures, labels=self.labels, meta_ops=self.meta_ops, autosave=self.autosave, preview_edits=self.preview_edits,
-                    branches=self.branches, parent=self.parent, branch=self.branch, style=self.style)
+                    branches=self.branches, parent=self.parent, branch=self.branch, style=self.style, style_rev=STYLE_REV)
 
     def save(self):
         self.outdir.mkdir(parents=True, exist_ok=True)
@@ -92,7 +93,10 @@ class Project:
         p.preview_edits = d.get("preview_edits") or {}
         p.autosave = {k: v for k, v in (d.get("autosave") or {}).items() if k in S.STEP and v in SAVE_FORMATS}
         p.branches = d.get("branches", []); p.parent = d.get("parent"); p.branch = d.get("branch")
-        p.style = S.coerce_style(d.get("style", {}))
+        st = dict(d.get("style", {}))
+        if d.get("style_rev", 1) < 2 and st.get("legend", "on data") == "on data":
+            st["legend"] = "right"   # projects saved before the legend moved to the right by default
+        p.style = S.coerce_style(st)
         if log:
             p.listeners.append(log)
         if load_data:

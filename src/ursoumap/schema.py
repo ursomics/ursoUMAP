@@ -246,7 +246,7 @@ STYLE_FIELDS = [
     F(key="ylabel", label="Y-axis label text", type="text", default="", group="Axes", help="Empty = automatic."),
     F(key="show_xticks", label="Show X tick labels", type="bool", default=True, group="Axes"),
     F(key="show_yticks", label="Show Y tick labels", type="bool", default=True, group="Axes"),
-    F(key="legend", label="Legend", type="choice", default="on data", choices=ch(("right", "Right"), ("on data", "On the clusters"), ("both", "Both"), ("none", "None")), group="Labels"),
+    F(key="legend", label="Legend", type="choice", default="right", choices=ch(("right", "Right"), ("on data", "On the clusters"), ("both", "Both"), ("none", "None")), group="Labels"),
     F(key="legend_size", label="Legend / label font size", type="float", default=9, min=4, max=40, step=1, group="Labels", help="Points, 4–40."),
     F(key="label_outline", label="White outline on labels", type="bool", default=True, group="Labels"),
     F(key="legend_cols", label="Legend columns", type="int", default=0, min=0, max=10, group="Labels", help="0–10. 0 = automatic (more columns for many groups)."),

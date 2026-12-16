@@ -10,7 +10,7 @@ PERTURB = dict(width=lambda v: v * 1.6, height=lambda v: v * 1.6, transparent=Tr
                xlabel="Custom X", ylabel="Custom Y", show_xticks=False, show_yticks=False,
                legend="none", legend_size=18, legend_cols=3, show_counts=True, label_outline=False,
                repel=lambda v: not v, label_bold=lambda v: not v, label_min_cells=100000, show_total=lambda v: not v)
-NEEDS = dict(legend_cols=dict(legend="right"), show_counts=dict(legend="right"), edge_color=dict(edge=True), edge_width=dict(edge=True), outline_color=dict(outline=True), label_outline=dict(legend="on data"),
+NEEDS = dict(legend_cols=dict(legend="right"), show_counts=dict(legend="right"), edge_color=dict(edge=True), edge_width=dict(edge=True), outline_color=dict(outline=True), label_outline=dict(legend="on data"), repel=dict(legend="on data"), label_bold=dict(legend="on data"), label_min_cells=dict(legend="on data"),
              arrow_len=dict(axes="arrows"), show_xticks=dict(axes="full"), show_yticks=dict(axes="full"))
 
 

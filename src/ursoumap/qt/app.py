@@ -1071,7 +1071,8 @@ class Main(QMainWindow):
                     rb.clicked.connect(lambda _=False, k=key: (p.set_preview_edit(k), self.go(self.cur))); hdr.addWidget(rb)
                 sb = QPushButton("Save figure"); sb.setObjectName("small"); sb.clicked.connect(lambda _=False, k=kind, a=args, st=est: self.save_fig(k, a, st)); hdr.addWidget(sb)
                 eb = QPushButton("Edit…"); eb.setToolTip("Edit in Plot studio")
-                eb.clicked.connect(lambda _=False, k=kind, a=args, key=key, st=est: self.edit_in_studio(k, a, key, st)); hdr.addWidget(eb)
+                # open Plot studio with exactly the figure shown here: its edited style, or the project style it is drawn with
+                eb.clicked.connect(lambda _=False, k=kind, a=args, key=key, st=est: self.edit_in_studio(k, a, key, st if st is not None else p.style)); hdr.addWidget(eb)
                 bv.addLayout(hdr); im = ImageLabel(); im.setText("drawing…"); bv.addWidget(im)
                 wide = kind in ("integration", "umap_grid", "dotplot", "scib")
                 if wide:
