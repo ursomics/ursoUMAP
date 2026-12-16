@@ -12,7 +12,7 @@ license = { text = "MIT" }
 authors = [{ name = "Ursomics" }]
 dependencies = [
   "numpy", "scipy", "pandas", "anndata>=0.10", "scanpy>=1.10", "h5py", "matplotlib>=3.7", "scikit-learn",
-  "igraph", "leidenalg", "scikit-misc", "scikit-image", "harmonypy", "python-pptx>=0.6.21", "flask>=2.2", "openpyxl", "adjustText>=1.0",
+  "igraph", "leidenalg", "scikit-misc", "scikit-image", "harmonypy", "python-pptx>=0.6.21", "python-docx>=1.0", "flask>=2.2", "openpyxl", "adjustText>=1.0",
 ]
 [project.optional-dependencies]
 desktop = ["PySide6>=6.6"]

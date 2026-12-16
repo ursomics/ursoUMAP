@@ -16,6 +16,7 @@ from . import schema as S
 from . import __version__
 
 LOCK = threading.RLock()
+SAVE_FORMATS = ("h5ad", "rds")
 
 
 def slug(s: str) -> str:
@@ -32,6 +33,7 @@ class Project:
         self.labels: dict = {}          # column -> {groupby, map{cluster: label}}
         self.branches: list = []        # names of sub-projects in branches/
         self.meta_ops: list = []        # cell-metadata edits (see meta.py), replayed whenever data is loaded
+        self.autosave: dict = {}        # step -> "h5ad" | "rds": save the data after that step to one file (<name>_latest.<ext>), overwritten each time
         self.preview = None             # obs-only AnnData of an input file that was looked at but not run yet
         self.inspect_info = None        # what io.inspect found in that file
         self.parent = parent            # path of the parent project's folder (for branches)
@@ -65,7 +67,7 @@ class Project:
 
     # ------------------------------------------------------------------ save / load
     def to_dict(self):
-        return dict(ursoumap=__version__, params=self.params, done=self.done, figures=self.figures, labels=self.labels, meta_ops=self.meta_ops,
+        return dict(ursoumap=__version__, params=self.params, done=self.done, figures=self.figures, labels=self.labels, meta_ops=self.meta_ops, autosave=self.autosave,
                     branches=self.branches, parent=self.parent, branch=self.branch, style=self.style)
 
     def save(self):
@@ -86,6 +88,7 @@ class Project:
         p.params["data"]["outdir"] = str(path.parent.resolve())
         p.done = d.get("done", {}); p.figures = d.get("figures", []); p.labels = d.get("labels", {})
         p.meta_ops = d.get("meta_ops", [])
+        p.autosave = {k: v for k, v in (d.get("autosave") or {}).items() if k in S.STEP and v in SAVE_FORMATS}
         p.branches = d.get("branches", []); p.parent = d.get("parent"); p.branch = d.get("branch")
         p.style = S.coerce_style(d.get("style", {}))
         if log:
@@ -162,9 +165,57 @@ class Project:
             else:
                 if step == "data":
                     self._mem["data"] = self.adata.copy()
-            self.save()
             self.log(f"✓ {S.STEP[step]['title']}: {info.get('summary', '')}  ({info['time']} s)")
+            if self.autosave.get(step):
+                self.save_after(step)
+            self.save()
             return info
+
+    # ------------------------------------------------------------------ "Save after this step"
+    def latest_file(self, fmt) -> Path:
+        """The one file "Save after this step" writes and overwrites: <outdir>/<name>_latest.h5ad or .rds."""
+        return self.outdir / f"{slug(self.name.replace('/', '_'))}_latest.{fmt}"
+
+    def set_autosave(self, step, fmt):
+        """Turn "Save after this step" on (fmt "h5ad" or "rds") or off (fmt empty) for one step."""
+        if step not in S.STEP:
+            raise KeyError(f"Unknown step '{step}'")
+        if fmt:
+            if fmt not in SAVE_FORMATS:
+                raise ValueError("Format must be h5ad or rds")
+            self.autosave[step] = fmt
+        else:
+            self.autosave.pop(step, None)
+        if self.outdir.exists() or self.adata is not None:
+            self.save()
+
+    def save_after(self, step):
+        """Write the current data to <name>_latest.<fmt>, replacing the earlier one. A failure is logged and noted on the step; the step itself stays done."""
+        fmt = self.autosave.get(step)
+        out = self.latest_file(fmt); out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_name(out.stem + ".saving." + fmt)
+        t0 = time.time()
+        try:
+            self.log(f"Saving after '{S.STEP[step]['title']}' → {out.name} (replaces the earlier copy)")
+            if fmt == "h5ad":
+                a = self.adata.copy()
+                for k in list(a.uns):
+                    if k.startswith("_"):
+                        del a.uns[k]
+                u = dict(a.uns.get("urso", {})); u["saved_after"] = step; u["saved_at"] = time.strftime("%Y-%m-%d %H:%M"); a.uns["urso"] = u
+                a.write_h5ad(str(tmp), compression="gzip")
+            else:
+                from .io import write_rds
+                write_rds(self.adata, tmp, self.outdir, log=self.log)
+            tmp.replace(out)
+            self.done[step]["saved"] = dict(path=str(out), fmt=fmt, at=time.strftime("%Y-%m-%d %H:%M"))
+            self.done[step].pop("save_error", None)
+            self.log(f"✓ Saved {out}  ({time.time() - t0:.1f} s)")
+        except Exception as e:  # noqa: keep the step's result even if saving fails (e.g. R missing for .rds)
+            tmp.unlink(missing_ok=True)
+            self.done[step].pop("saved", None)
+            self.done[step]["save_error"] = f"{type(e).__name__}: {e}"
+            self.log(f"✗ Could not save {out.name}: {type(e).__name__}: {e}")
 
     def run_all(self, steps=None):
         for s in steps or S.STEP_KEYS:
@@ -482,6 +533,7 @@ def make_branch(p: Project, name, groupby=None, groups=None, query=None, cells=N
     b.params["data"]["outdir"] = str(p.outdir / "branches" / name); b.params["data"]["name"] = f"{p.name}/{name}"
     b.params["cluster"]["resolution"] = 0
     b.style = copy.deepcopy(p.style)
+    b.autosave = dict(p.autosave)
     b.adata = new
     desc = new.uns["urso"]["subset"]
     for s in ("data", "qc", "doublets"):

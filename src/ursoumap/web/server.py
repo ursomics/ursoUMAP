@@ -59,13 +59,14 @@ def create_app(token: str | None = None) -> Flask:
     # ------------------------------------------------------------------ state
     def project_state(p: Project):
         a = p.adata
-        return dict(params=p.params, status=p.status(), about={s['key']: p.about_numbers(s['key']) for s in S.STEPS}, done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, inspect=_clean(p.inspect_info) if p.inspect_info else None, has_obs=p.meta_target() is not None, style=p.style,
+        return dict(params=p.params, status=p.status(), about={s['key']: p.about_numbers(s['key']) for s in S.STEPS}, done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, autosave=p.autosave, latest={f: p.latest_file(f).name for f in ("h5ad", "rds")}, inspect=_clean(p.inspect_info) if p.inspect_info else None, has_obs=p.meta_target() is not None, style=p.style,
                     outdir=str(p.outdir), name=p.name, branch=p.branch, branches=(st.root.branches if st.root else []),
                     has_data=a is not None, n_cells=int(a.n_obs) if a is not None else 0, n_genes=int(a.n_vars) if a is not None else 0,
                     obs=p.obs_columns(), bases=p.bases(), layers=list(a.layers) if a is not None else [],
                     tables=sorted(str(x.relative_to(p.outdir)) for x in (p.outdir / "tables").glob("*") if x.is_file()) if (p.outdir / "tables").exists() else [],
                     reports=sorted(str(x.relative_to(p.outdir)) for x in (p.outdir / "report").glob("*.pptx")) if (p.outdir / "report").exists() else [],
-                    exports=sorted(str(x.relative_to(p.outdir)) for x in p.outdir.glob("*_final.*")) if p.outdir.exists() else [],
+                    exports=sorted(str(x.relative_to(p.outdir)) for x in [*p.outdir.glob("*_final.*"), *p.outdir.glob("*_latest.h5ad"), *p.outdir.glob("*_latest.rds")]) if p.outdir.exists() else [],
+                    pkg_reports=sorted(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else [],
                     urso=_clean(dict(a.uns.get("urso", {}))) if a is not None else {})
 
     @app.get("/api/state")
@@ -140,6 +141,17 @@ def create_app(token: str | None = None) -> Flask:
         if p.outdir.exists() or p.adata is not None:
             p.save()
         return jsonify(params=p.params[step])
+
+    @app.post("/api/autosave")
+    def autosave():
+        """"Save after this step": body {step, fmt} with fmt "h5ad", "rds" or "" (off)."""
+        d = request.get_json() or {}
+        p = P()
+        try:
+            p.set_autosave(d.get("step"), d.get("fmt") or "")
+        except Exception as e:
+            return err(e)
+        return jsonify(autosave=p.autosave)
 
     @app.post("/api/run")
     def run():
@@ -390,6 +402,17 @@ def create_app(token: str | None = None) -> Flask:
         d = request.get_json() or {}
         p = P()
         j = start_job("Build PPTX report", lambda: R.build(p, d.get("ids") or [], d.get("options") or {}), p)
+        return jsonify(job=j.id)
+
+    @app.post("/api/packages_report")
+    def packages_report():
+        """Package report (sessionInfo style): OS, Python, R, every package with its version, and this project's methods and settings."""
+        from ..report.session import build
+        fmt = ((request.get_json() or {}).get("fmt") or "docx").lower()
+        if fmt not in ("docx", "pdf"):
+            return err("Format must be docx or pdf")
+        p = P()
+        j = start_job(f"Package report (.{fmt})", lambda: build(p, fmt), p)
         return jsonify(job=j.id)
 
     @app.post("/api/export")

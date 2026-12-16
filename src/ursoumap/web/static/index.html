@@ -224,6 +224,10 @@ body.resizing{cursor:col-resize;user-select:none}
 @media (max-width:860px){.app{grid-template-columns:1fr}#sideGrip{display:none}}
 main{max-width:1200px}
 .runline{margin:-4px 0 16px}.runline .runbar{margin-top:0}
+.savebar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.savebar .chk{display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer}.savebar select{width:auto;min-width:12em}.savebar select:disabled{opacity:.5}
+.savebar .hint{margin-top:0}.saved{color:var(--ok)}.saved.bad{color:var(--err)}
+.sys .pkgrep{display:flex;gap:6px;margin-top:8px}.sys .pkgrep .btn{flex:1}.sys .pkgrep select{width:auto;flex:none}
 .finfo{margin-top:14px;padding:12px 14px;border:1px solid var(--line,#e5e7eb);border-radius:10px;background:var(--bg)}
 .finfo .fi-h{font-weight:600;margin-bottom:6px}.chip.bad{color:var(--err)}
 </style>
@@ -236,7 +240,7 @@ main{max-width:1200px}
   <div class="branchbox hide" id="branchBox">Branch<select id="branchSel"></select></div>
   <div id="nav"></div>
   <button class="btn pri" id="runAllBtn" title="Run every step that has not been run yet (or is out of date)">&#9654;&ensp;Run remaining steps</button>
-  <div class="sys"><div class="fsz" id="fsz" title="Text size"><button data-fs="normal" title="Normal text">A</button><button data-fs="large" title="Large text (default)">A</button><button data-fs="larger" title="Larger text">A</button></div><div class="theme" id="theme"><button data-th="light">☀︎ Light</button><button data-th="system">Auto</button><button data-th="dark">☾ Dark</button></div><h4>Packages in this machine</h4><div class="hint" style="font-size:calc(11.5px * var(--k));margin:-2px 0 8px;line-height:1.35">Add-on software ursoUMAP uses. Green = installed and ready. Red = not installed; you only need it for the option it belongs to. Hover a name to see which step uses it.</div><div id="sysList"></div><div class="copy">© 2026 J. Ursus (@ursomics)</div></div>
+  <div class="sys"><div class="fsz" id="fsz" title="Text size"><button data-fs="normal" title="Normal text">A</button><button data-fs="large" title="Large text (default)">A</button><button data-fs="larger" title="Larger text">A</button></div><div class="theme" id="theme"><button data-th="light">☀︎ Light</button><button data-th="system">Auto</button><button data-th="dark">☾ Dark</button></div><h4>Packages in this machine</h4><div class="hint" style="font-size:calc(11.5px * var(--k));margin:-2px 0 8px;line-height:1.35">Add-on software ursoUMAP uses. Green = installed and ready. Red = not installed; you only need it for the option it belongs to. Hover a name to see which step uses it.</div><div id="sysList"></div><div class="pkgrep"><button class="btn sm" id="pkgRepBtn" title="Word or PDF file in sessionInfo style: OS, Python and R versions, every package ursoUMAP uses with its version and installed status, and the methods and settings of this project">Package report</button><select id="pkgRepFmt" title="File type"><option value="docx">DOCX</option><option value="pdf">PDF</option></select></div><div class="copy">© 2026 J. Ursus (@ursomics)</div></div>
 </aside>
 <div class="content">
 <div class="topbar"><h2 id="stepTitle"></h2><p id="stepSub"></p></div>
@@ -337,11 +341,12 @@ function renderStep(m,s){
   const runbar=`<div class="runbar"><button class="btn pri" id="runStep">&#9654;&ensp;Run ${esc(s.title)}</button>
      ${s.key!=='data'?`<button class="btn" id="runFrom" title="Run this step and every step after it">Run this and all later steps</button>`:`<button class="btn" id="openProj" title="Continue an earlier analysis: pick its output folder (it has a project.json)">Open earlier output folder…</button>`}
      <button class="btn" id="saveParams">Save settings</button><span class="hint" id="stepMsg"></span></div>
+     ${saveBarHTML(s.key)}
      ${s.key!=='data'?'<div class="h" style="margin-top:6px">Run: only this step, with the settings above. Run this and all later steps: this step, then every step after it (use it after changing a setting here, so the later results match).</div>':''}`;
   h+=`<div class="card"><h2>Settings</h2>${hlp('settings')}<div class="fgrid" id="form">${s.fields.map(f=>fieldHTML(s.key,f,v[f.key])).join('')}</div>
      ${s.key==='data'?fileInfoHTML():runbar}</div>`;
   if(s.key==='data')h+=(PJ.has_obs?metaCard():'')+`<div class="runline">${runbar}</div>`;
-  h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2>${hlp('result')}<div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}</div>
+  h+=`<div class="card" id="resCard"><h2>Result${st.stale?' <span class="stale">(out of date: an earlier step was re-run)</span>':''}</h2>${hlp('result')}<div id="resBody">${d?resultHTML(s.key,d):'<p class="d">Not run yet.</p>'}${d?savedHTML(d):''}</div>
       <div class="prev" id="prev"></div></div>`;
   if(s.key==='markers')h+=labelsCard();
   m.innerHTML=h;
@@ -349,11 +354,28 @@ function renderStep(m,s){
   $('#runStep').onclick=()=>runStep(s.key,readForm(s.key,s.fields));
   if($('#runFrom'))$('#runFrom').onclick=()=>runFrom(s.key,readForm(s.key,s.fields));
   $('#saveParams').onclick=async()=>{await jpost('/api/params',{step:s.key,params:readForm(s.key,s.fields)});toast('Settings saved')};
+  wireSaveBar(s.key);
   if(s.key==='data')wireProject();
   if(d&&PJ.has_data){previews(s.key);extraResult(s.key,d)}
   if(s.key==='markers')wireLabels();
   if(s.key==='data'&&PJ.has_obs)wireMeta();
 }
+/* "Save after this step": one file, <name>_latest.h5ad or .rds, overwritten every time a ticked step finishes */
+function saveBarHTML(k){const f=(PJ.autosave||{})[k]||'',L=PJ.latest||{};
+  return `<div class="savebar"><label class="chk"><input type="checkbox" id="saveAfter"${f?' checked':''}>Save after this step</label>
+   <select id="saveFmt"${f?'':' disabled'} title="File type"><option value="h5ad"${f!=='rds'?' selected':''}>.h5ad (Scanpy)</option><option value="rds"${f==='rds'?' selected':''}>.rds (Seurat, needs R)</option></select>
+   <span class="hint" id="saveHint">${f?`Writes <code>${esc(L[f]||'')}</code> in the output folder when this step finishes, replacing the earlier copy.`:'Off. Tick it to keep an up-to-date copy of the data after this step (one file, updated each time).'}</span></div>`}
+function wireSaveBar(k){const cb=$('#saveAfter'),sel=$('#saveFmt');if(!cb)return;
+  const send=async()=>{sel.disabled=!cb.checked;try{const r=await jpost('/api/autosave',{step:k,fmt:cb.checked?sel.value:''});PJ.autosave=r.autosave;const f=r.autosave[k];
+    $('#saveHint').innerHTML=f?`Writes <code>${esc((PJ.latest||{})[f]||'')}</code> in the output folder when this step finishes, replacing the earlier copy.`:'Off. Tick it to keep an up-to-date copy of the data after this step (one file, updated each time).';
+    toast(f?`Will save .${f} after ${(ST.steps.find(x=>x.key===k)||{}).title||k}`:'Save after this step: off')}catch(e){toast(e.message,1)}};
+  cb.onchange=send;sel.onchange=send}
+function savedHTML(d){if(d.save_error)return `<p class="saved bad">Could not save after this step: ${esc(d.save_error)}</p>`;
+  if(!d.saved)return '';const rel=d.saved.path.replace(PJ.outdir+'/','');
+  return `<p class="saved">✓ Saved to <a href="/api/file?path=${encodeURIComponent(rel)}">${esc(rel)}</a> · ${esc(d.saved.at)}</p>`}
+async function pkgReport(fmt,out){try{const r=await jpost('/api/packages_report',{fmt});follow(r.job,j=>{if(j.status!=='done'||!j.result)return;const rel=j.result.replace(PJ.outdir+'/','');
+    const a=`<a href="/api/file?path=${encodeURIComponent(rel)}">Download ${esc(rel.split('/').pop())}</a>`;if(out&&$(out))$(out).innerHTML=a;toast('Package report saved: '+rel);
+    if(!out){const l=document.createElement('a');l.href='/api/file?path='+encodeURIComponent(rel);document.body.appendChild(l);l.click();l.remove()}})}catch(e){toast(e.message,1)}}
 function resultHTML(k,d){
   let h=`<div class="res"><span class="chip ok">${esc(d.summary||'')}</span><span class="chip">${(d.n_cells||0).toLocaleString()} cells</span><span class="chip">${(d.n_genes||0).toLocaleString()} genes</span><span class="chip">${d.time??''} s · ${esc(d.at||'')}</span></div>`;
   if(k==='qc'&&d.per_sample)h+=table(d.per_sample);
@@ -632,6 +654,9 @@ function renderReport(m){
    <label class="f">Show labels from<select id="r_lab"><option value="">(none)</option>${labs.map(l=>`<option>${esc(l)}</option>`).join('')}</select></label></div>
    <div class="runbar"><button class="btn pri" id="buildRep">Build PPTX report</button><span id="repOut" class="out"></span></div>
    ${(PJ.reports||[]).length?`<p class="hint">Earlier reports: ${PJ.reports.map(r=>`<a href="/api/file?path=${encodeURIComponent(r)}">${esc(r.split('/').pop())}</a>`).join(' · ')}</p>`:''}</div>
+  <div class="card"><h2>Package report</h2><p class="d">A record of the software behind this analysis, in the style of R's <code>sessionInfo()</code>: operating system and platform, Python and R versions, every Python and R package ursoUMAP uses with its version and whether it is installed (and whether this project used it), and the methods and settings of each step you ran. Handy for a methods section or for repeating the analysis on another machine.</p>
+   <div class="runbar"><button class="btn pri" id="pkgDocx" title="Word document (needs python-docx)">Package report (.docx)</button><button class="btn" id="pkgPdf">Package report (.pdf)</button><span id="pkgOut" class="out"></span></div>
+   ${(PJ.pkg_reports||[]).length?`<p class="hint">Earlier: ${PJ.pkg_reports.map(r=>`<a href="/api/file?path=${encodeURIComponent(r)}">${esc(r.split('/').pop())}</a>`).join(' · ')}</p>`:''}</div>
   <div class="card"><h2>Export</h2><p class="d">The analysed object with everything added: cell metadata (QC, doublets, phases, clusters, labels), embeddings and raw counts.</p>
    <div class="row"><button class="btn pri" id="expH5">Write .h5ad</button><button class="btn" id="expRds" title="Needs R with Seurat 5">Write .h5ad + Seurat .rds</button></div>
    ${(PJ.exports||[]).length?`<p class="hint">${PJ.exports.map(r=>`<a href="/api/file?path=${encodeURIComponent(r)}">${esc(r)}</a>`).join(' · ')}</p>`:''}</div>
@@ -643,6 +668,7 @@ function renderReport(m){
   $('#buildRep').onclick=async()=>{localStorage.setItem('um-author',$('#r_author').value);const ids=(PJ.figures||[]).map(f=>f.id).filter(x=>REPORT_SEL.includes(x));
     const opt={title:$('#r_title').value,subtitle:$('#r_sub').value,author:$('#r_author').value,file_name:$('#r_file').value,title_slide:$('#r_ts').checked,summary_slide:$('#r_sum').checked,params_slide:$('#r_par').checked,captions:$('#r_cap').checked,marker_slides:$('#r_mk').checked,marker_groupby:$('#r_mgb').value,marker_top:+$('#r_mtop').value,clusters_per_slide:+$('#r_mcps').value,label_col:$('#r_lab').value};
     const r=await jpost('/api/report',{ids,options:opt});follow(r.job,j=>{if(j.status==='done'&&j.result){const rel=j.result.replace(PJ.outdir+'/','');$('#repOut').innerHTML=`<a href="/api/file?path=${encodeURIComponent(rel)}">Download ${esc(rel.split('/').pop())}</a>`}})};
+  $('#pkgDocx').onclick=()=>pkgReport('docx','#pkgOut');$('#pkgPdf').onclick=()=>pkgReport('pdf','#pkgOut');
   $('#expH5').onclick=async()=>{const r=await jpost('/api/export',{rds:false});follow(r.job)};$('#expRds').onclick=async()=>{const r=await jpost('/api/export',{rds:true});follow(r.job)};
 }
 
@@ -706,6 +732,7 @@ async function tools(refresh){const t=await jget('/api/tools'+(refresh?'?refresh
 /* ------------------------------------------------------------------ start */
 $('#logBar').onclick=e=>{if(e.target.id==='logClear')return;const d=$('#logDock');d.classList.toggle('min');$('#logTog').textContent=d.classList.contains('min')?'▲':'▼'};
 $('#logClear').onclick=()=>$('#log').textContent='';
+$('#pkgRepBtn').onclick=()=>pkgReport($('#pkgRepFmt').value);
 /* drag the right edge of the left menu to change its width (remembered) */
 (()=>{const g=$('#sideGrip'),root=document.documentElement,set=w=>{w=Math.max(200,Math.min(520,Math.round(w)));root.style.setProperty('--side',w+'px');return w};
 const saved=+localStorage.getItem('um-side');if(saved)set(saved);

@@ -13,6 +13,7 @@ TOOLS = {
     "scvi-tools": ("py", "scvi", "scVI: deep-learning integration. Used by Integration, method scVI. Slow (10–30+ min; faster on a GPU or Apple Silicon).", ["scvi-tools"]),
     "scib-metrics": ("py", "scib_metrics", "scIB metrics: scores the integration methods. Used by Integration, Run scIB benchmark. Slow on large data.", ["scib-metrics"]),
     "python-pptx": ("py", "pptx", "python-pptx: writes the PowerPoint report. Used by Report & export.", ["python-pptx"]),
+    "python-docx": ("py", "docx", "python-docx: writes the package report as Word (.docx). Used by Package report (the PDF version needs nothing extra).", ["python-docx"]),
     "cellbender": ("bin", "cellbender", "CellBender: removes background RNA. Used by Ambient RNA & doublets, option CellBender. Very slow without a GPU (30 min to hours).", ["cellbender"]),
     "Rscript": ("bin", "Rscript", "R: needed for every Seurat / R option.", ["r-base>=4.3"]),
     "Seurat": ("r", "Seurat", "Seurat (R): the R engine choice in QC, PCA & UMAP, Clustering and Markers, and SCTransform in Normalize.", ["r-seurat>=5", "r-matrix", "r-jsonlite"]),

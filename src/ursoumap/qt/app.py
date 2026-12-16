@@ -461,6 +461,14 @@ class Main(QMainWindow):
         tl = QLabel("PACKAGES IN THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:700;letter-spacing:1px"); scaled(tl, 0.8); sv.addWidget(tl)
         tn = QLabel("Add-on software ursoUMAP uses. Green = installed and ready. Red = not installed; you only need it for the option it belongs to. Hover a name to see which step uses it."); tn.setWordWrap(True); tn.setStyleSheet("color:gray"); scaled(tn, 0.78); sv.addWidget(tn)
         self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(0); sv.addLayout(self.tool_box)
+        from PySide6.QtWidgets import QMenu
+        pr = QPushButton("Package report…"); scaled(pr, 0.9)
+        pr.setToolTip("<p style='white-space:normal;max-width:320px'>Word or PDF file in sessionInfo style: OS, Python and R versions, every package "
+                      "ursoUMAP uses with its version and installed status, and the methods and settings of this project.</p>")
+        pm_ = QMenu(pr)
+        for txt, fmt in (("Word document (.docx)", "docx"), ("PDF (.pdf)", "pdf")):
+            pm_.addAction(txt, lambda fmt=fmt: self.package_report(fmt))
+        pr.setMenu(pm_); sv.addSpacing(6); sv.addWidget(pr)
         cp = QLabel("© 2026 J. Ursus (@ursomics)"); cp.setStyleSheet("color:gray"); scaled(cp, 0.85); sv.addSpacing(4); sv.addWidget(cp)
         ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
         ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); ssc.setWidget(side); self.side_scroll = ssc; ssc.setMinimumWidth(220)
@@ -948,6 +956,47 @@ class Main(QMainWindow):
         self.task(f"Switch to {'branch ' + name if name else 'main project'}", load, done)
 
     # ------------------------------------------------------------ step pages
+    # ------------------------------------------------------------ package report (sessionInfo style)
+    def package_report(self, fmt, on_page=False):
+        from ..report.session import build
+        p = self.p
+
+        def done(out):
+            if on_page:
+                self.go("report")
+                if getattr(self, "pkg_out", None) is not None:
+                    self.pkg_out.setText(f"<a href='{QUrl.fromLocalFile(out).toString()}'>Open {Path(out).name}</a>")
+                return
+            self.go(self.cur)
+            if QMessageBox.question(self, "Package report", f"Saved:\n{out}\n\nOpen it now?") == QMessageBox.Yes:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(out))
+        self.task(f"Package report (.{fmt})", lambda: build(p, fmt, log=self.bridge.line.emit), done)
+
+    # ------------------------------------------------------------ "Save after this step" (one file, <name>_latest.<ext>, overwritten each time)
+    def _save_bar(self, key):
+        p = self.p; fmt = p.autosave.get(key, "")
+        w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 6, 0, 0); h.setSpacing(12)
+        cb = QCheckBox("Save after this step"); cb.setChecked(bool(fmt)); h.addWidget(cb)
+        combo = QComboBox(); combo.addItem(".h5ad (Scanpy)", "h5ad"); combo.addItem(".rds (Seurat, needs R)", "rds")
+        combo.setCurrentIndex(1 if fmt == "rds" else 0); combo.setEnabled(bool(fmt)); combo.setToolTip("File type"); h.addWidget(combo)
+        hint = dim(""); h.addWidget(hint, 1)
+
+        def show():
+            f = p.autosave.get(key)
+            hint.setText(f"Writes {p.latest_file(f).name} in the output folder when this step finishes, replacing the earlier copy." if f
+                         else "Off. Tick it to keep an up-to-date copy of the data after this step (one file, updated each time).")
+
+        def changed(*_):
+            combo.setEnabled(cb.isChecked())
+            try:
+                p.set_autosave(key, combo.currentData() if cb.isChecked() else "")
+            except Exception as e:
+                QMessageBox.warning(self, "Save after this step", str(e))
+            show()
+            self.status.showMessage(f"Save after {S.STEP[key]['title']}: " + (f".{p.autosave[key]}" if key in p.autosave else "off"), 5000)
+        cb.toggled.connect(changed); combo.currentIndexChanged.connect(changed); show()
+        return w
+
     def _page_step(self, v, s):
         p = self.p
         v.addWidget(self._about_card(s))
@@ -975,9 +1024,9 @@ class Main(QMainWindow):
             self._file_info(cv); v.addWidget(c)
             if p.meta_target() is not None:
                 self._meta_card(v)
-            v.addLayout(row)
+            v.addLayout(row); v.addWidget(self._save_bar(s["key"]))
         else:
-            cv.addLayout(row); cv.addWidget(run_note); v.addWidget(c)
+            cv.addLayout(row); cv.addWidget(run_note); cv.addWidget(self._save_bar(s["key"])); v.addWidget(c)
         d = p.done.get(s["key"])
         c, cv = card("Result" + ("  (out of date: an earlier step was re-run)" if d and d.get("stale") else ""), S.SECTION_HELP["result"])
         if not d or p.adata is None:
@@ -985,6 +1034,11 @@ class Main(QMainWindow):
         else:
             cv.addWidget(self._wrap(f"<b style='color:#3fb950'>{d.get('summary', '')}</b> &nbsp; · &nbsp; {d.get('n_cells', 0):,} cells · {d.get('n_genes', 0):,} genes · "
                                 f"{d.get('time', '')} s · {d.get('at', '')}"))
+            if d.get("save_error"):
+                cv.addWidget(self._wrap(f"<span style='color:#f0716b'>Could not save after this step: {html_escape(d['save_error'])}</span>"))
+            elif d.get("saved"):
+                sl = QLabel(f"<span style='color:#3fb950'>✓ Saved to</span> <a href='{QUrl.fromLocalFile(d['saved']['path']).toString()}'>{html_escape(Path(d['saved']['path']).name)}</a>"
+                            f" · {d['saved'].get('at', '')}"); sl.setOpenExternalLinks(True); cv.addWidget(sl)
             self._result_extra(cv, s["key"], d)
             grid = QGridLayout(); grid.setSpacing(12); n = 0
             figs = [(k_, self._fig_args(a_)) for k_, a_ in PREVIEWS.get(s["key"], [])]
@@ -1725,6 +1779,18 @@ class Main(QMainWindow):
         reps = sorted((p.outdir / "report").glob("*.pptx")) if (p.outdir / "report").exists() else []
         if reps:
             l = QLabel("Reports: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in reps)); l.setOpenExternalLinks(True); cv.addWidget(l)
+        c, cv = card("Package report", "A record of the software behind this analysis, in the style of R's sessionInfo(): operating system and platform, "
+                                       "Python and R versions, every Python and R package ursoUMAP uses with its version and whether it is installed (and whether "
+                                       "this project used it), and the methods and settings of each step you ran. Handy for a methods section or for repeating the "
+                                       "analysis on another machine.")
+        row = QHBoxLayout()
+        bd = primary("Package report (.docx)"); bd.setToolTip("Word document (needs python-docx)"); bd.clicked.connect(lambda: self.package_report("docx", True)); row.addWidget(bd)
+        bp = QPushButton("Package report (.pdf)"); bp.clicked.connect(lambda: self.package_report("pdf", True)); row.addWidget(bp)
+        self.pkg_out = QLabel(""); self.pkg_out.setOpenExternalLinks(True); row.addWidget(self.pkg_out, 1); cv.addLayout(row)
+        prs = sorted([*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else []
+        if prs:
+            l = QLabel("Earlier: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in prs)); l.setOpenExternalLinks(True); cv.addWidget(l)
+        v.addWidget(c)
         c, cv = card("Export", "The analysed object with everything added: cell metadata (QC, doublets, phases, clusters, labels), embeddings and raw counts.")
         row = QHBoxLayout()
         from ..cli import _export

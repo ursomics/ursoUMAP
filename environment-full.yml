@@ -18,6 +18,7 @@ dependencies:
   - python-igraph
   - leidenalg
   - python-pptx
+  - python-docx
   - flask
   - openpyxl
   - pillow
