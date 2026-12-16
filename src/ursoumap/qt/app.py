@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QButtonGroup, QProgressBar, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget, QGroupBox, QToolButton, QDialog, QDialogButtonBox, QFormLayout)
 
 from .. import schema as S, __version__
-from ..project import Project, make_branch, write_back, LOCK
+from ..project import Project, make_branch, write_back, LOCK, preview_key
 
 MAC, WIN = sys.platform == "darwin", sys.platform.startswith("win")
 STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
@@ -796,7 +796,19 @@ class Main(QMainWindow):
         self.branch_box.setVisible(bool(self.root.branches))
         self.setWindowTitle(f"ursoUMAP — {self.p.name}" + (f"  [{self.p.outdir}]" if self.p.adata is not None else ""))
 
+    def _keep_studio_edit(self):
+        """Leaving Plot studio after editing a step's figure: remember the edit so the step shows the edited figure."""
+        o = getattr(self, "_edit_origin", None); self._edit_origin = None
+        if not o or not getattr(self, "studio_plot", None) or self.studio_plot[0] != o["kind"]:
+            return
+        kind, args = self.studio_plot; st = S.coerce_style(self.style)
+        if json.dumps([args, st], sort_keys=True, default=str) == o["start"]:
+            return   # nothing changed
+        self.p.set_preview_edit(o["key"], kind, copy.deepcopy(args), copy.deepcopy(st))
+
     def go(self, key):
+        if getattr(self, "cur", None) == "plots" and key != "plots":
+            self._keep_studio_edit()
         if key == "plots" and getattr(self, "cur", None) not in (None, "plots") and not getattr(self, "_studio_rebuild", False):
             self._studio_from_next = self.cur
         self.cur = key
@@ -1041,17 +1053,25 @@ class Main(QMainWindow):
                             f" · {d['saved'].get('at', '')}"); sl.setOpenExternalLinks(True); cv.addWidget(sl)
             self._result_extra(cv, s["key"], d)
             grid = QGridLayout(); grid.setSpacing(12); n = 0
-            figs = [(k_, self._fig_args(a_)) for k_, a_ in PREVIEWS.get(s["key"], [])]
+            figs = []
+            for k_, a_ in PREVIEWS.get(s["key"], []):   # (kind, default args, key, edited args, edited style or None)
+                a0 = self._fig_args(a_); key = preview_key(s["key"], k_, a0); ed = p.preview_edits.get(key)
+                figs.append((k_, a0, key, ed["args"] if ed else a0, ed["style"] if ed else None))
             if len(figs) > 1:
                 ab = QHBoxLayout(); ab.addWidget(dim(f"{len(figs)} figures from this step. Click a figure to see it full size.")); ab.addStretch(1)
                 sa = QPushButton(f"Save all {len(figs)} figures"); sa.setToolTip("Save every figure below to the figures folder (and the report list)")
-                sa.clicked.connect(lambda _=False, fs=figs: self.save_figs(fs)); ab.addWidget(sa); cv.addLayout(ab)
-            for kind, args in figs:
+                sa.clicked.connect(lambda _=False, fs=[(f[0], f[3], f[4]) for f in figs]: self.save_figs(fs)); ab.addWidget(sa); cv.addLayout(ab)
+            for kind, a0, key, args, est in figs:
                 box, bv = card(); hdr = QHBoxLayout()
                 lbl = S.PLOT[kind]["label"] + (f" · {args['color']}" if args.get("color") else "") + (f" · {args['stage']}" if args.get("stage") else "")
-                tl_ = QLabel(f"<b>{lbl}</b>"); tl_.setWordWrap(True); hdr.addWidget(tl_, 1)
-                sb = QPushButton("Save figure"); sb.setObjectName("small"); sb.clicked.connect(lambda _=False, k=kind, a=args: self.save_fig(k, a)); hdr.addWidget(sb)
-                eb = QPushButton("Edit…"); eb.setToolTip("Edit in Plot studio"); eb.clicked.connect(lambda _=False, k=kind, a=args: self.edit_in_studio(k, a)); hdr.addWidget(eb)
+                tl_ = QLabel(f"<b>{lbl}</b>" + ("  <span style='color:gray'>· edited</span>" if est is not None else "")); tl_.setWordWrap(True); hdr.addWidget(tl_, 1)
+                if est is not None:
+                    tl_.setToolTip("This figure shows your Plot studio edits")
+                    rb = QPushButton("Reset"); rb.setToolTip("Show the default figure again")
+                    rb.clicked.connect(lambda _=False, k=key: (p.set_preview_edit(k), self.go(self.cur))); hdr.addWidget(rb)
+                sb = QPushButton("Save figure"); sb.setObjectName("small"); sb.clicked.connect(lambda _=False, k=kind, a=args, st=est: self.save_fig(k, a, st)); hdr.addWidget(sb)
+                eb = QPushButton("Edit…"); eb.setToolTip("Edit in Plot studio")
+                eb.clicked.connect(lambda _=False, k=kind, a=args, key=key, st=est: self.edit_in_studio(k, a, key, st)); hdr.addWidget(eb)
                 bv.addLayout(hdr); im = ImageLabel(); im.setText("drawing…"); bv.addWidget(im)
                 wide = kind in ("integration", "umap_grid", "dotplot", "scib")
                 if wide:
@@ -1060,7 +1080,7 @@ class Main(QMainWindow):
                     grid.addWidget(box, n // 2, 0, 1, 2); n += 2
                 else:
                     grid.addWidget(box, n // 2, n % 2); n += 1
-                self.render_image(im, kind, args)
+                self.render_image(im, kind, args, est)
             cv.addLayout(grid)
         v.addWidget(c)
         if s["key"] == "markers" and p.adata is not None:
@@ -1321,7 +1341,7 @@ class Main(QMainWindow):
     def save_figs(self, figs):
         from ..plots import save_figure
         p = self.p
-        self.task(f"Save {len(figs)} figures", lambda: [save_figure(p, k, a, p.style) for k, a in figs],
+        self.task(f"Save {len(figs)} figures", lambda: [save_figure(p, k, a, st if st is not None else p.style) for k, a, st in figs],
                   lambda recs: (self.status.showMessage(f"Saved {len(recs)} figures to {p.outdir / 'figures'}", 8000), self.update_nav()))
 
     def _resolve(self, a):
@@ -1399,11 +1419,17 @@ class Main(QMainWindow):
                   lambda rec: (self.status.showMessage("Saved " + ", ".join(Path(f).name for f in rec["files"].values()), 8000), self.update_nav(),
                                self.go(self.cur) if self.cur in ("plots", "report") else None))
 
-    def edit_in_studio(self, kind, args):
+    def edit_in_studio(self, kind, args, origin=None, style=None):
+        """origin: the step figure's preview key when Edit… was pressed on a step, so the edit shows on that step afterwards."""
         self.studio_plot = (kind, dict(args))
+        if style is not None:
+            self.style = copy.deepcopy(style)
+        self._edit_origin = dict(key=origin, kind=kind) if origin else None
         if self.cur == "plots":
             self._studio_rebuild = True   # editing a saved figure from the gallery: keep the undo history
         self.go("plots")
+        if self._edit_origin:   # compare with the figure as Plot studio opened it, so opening and going back changes nothing
+            self._edit_origin["start"] = json.dumps([self.studio_plot[1], S.coerce_style(self.style)], sort_keys=True, default=str)
 
     def standard_figures(self):
         from ..plots import standard_figures

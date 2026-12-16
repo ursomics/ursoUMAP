@@ -33,6 +33,7 @@ class Project:
         self.labels: dict = {}          # column -> {groupby, map{cluster: label}}
         self.branches: list = []        # names of sub-projects in branches/
         self.meta_ops: list = []        # cell-metadata edits (see meta.py), replayed whenever data is loaded
+        self.preview_edits: dict = {}   # a step's figure edited in Plot studio: preview_key -> {kind, args, style}; the step shows this version
         self.autosave: dict = {}        # step -> "h5ad" | "rds": save the data after that step to one file (<name>_latest.<ext>), overwritten each time
         self.preview = None             # obs-only AnnData of an input file that was looked at but not run yet
         self.inspect_info = None        # what io.inspect found in that file
@@ -67,7 +68,7 @@ class Project:
 
     # ------------------------------------------------------------------ save / load
     def to_dict(self):
-        return dict(ursoumap=__version__, params=self.params, done=self.done, figures=self.figures, labels=self.labels, meta_ops=self.meta_ops, autosave=self.autosave,
+        return dict(ursoumap=__version__, params=self.params, done=self.done, figures=self.figures, labels=self.labels, meta_ops=self.meta_ops, autosave=self.autosave, preview_edits=self.preview_edits,
                     branches=self.branches, parent=self.parent, branch=self.branch, style=self.style)
 
     def save(self):
@@ -88,6 +89,7 @@ class Project:
         p.params["data"]["outdir"] = str(path.parent.resolve())
         p.done = d.get("done", {}); p.figures = d.get("figures", []); p.labels = d.get("labels", {})
         p.meta_ops = d.get("meta_ops", [])
+        p.preview_edits = d.get("preview_edits") or {}
         p.autosave = {k: v for k, v in (d.get("autosave") or {}).items() if k in S.STEP and v in SAVE_FORMATS}
         p.branches = d.get("branches", []); p.parent = d.get("parent"); p.branch = d.get("branch")
         p.style = S.coerce_style(d.get("style", {}))
@@ -170,6 +172,16 @@ class Project:
                 self.save_after(step)
             self.save()
             return info
+
+    # ------------------------------------------------------------------ step figures edited in Plot studio
+    def set_preview_edit(self, key, kind=None, args=None, style=None):
+        """Remember how a step's figure (preview_key) was edited in Plot studio, so the step shows that version; kind None forgets it."""
+        if kind is None:
+            self.preview_edits.pop(key, None)
+        else:
+            self.preview_edits[key] = dict(kind=kind, args=dict(args or {}), style=S.coerce_style(style or self.style))
+        if self.outdir.exists() or self.adata is not None:
+            self.save()
 
     # ------------------------------------------------------------------ "Save after this step"
     def latest_file(self, fmt) -> Path:
@@ -430,6 +442,11 @@ class Project:
 
     def remove_figure(self, fid):
         self.figures = [f for f in self.figures if f["id"] != fid]; self.save()
+
+
+def preview_key(step, kind, args) -> str:
+    """Same key as the web UI builds: step|kind|args as compact JSON with sorted keys."""
+    return f"{step}|{kind}|" + json.dumps({k: args[k] for k in sorted(args)}, separators=(",", ":"), ensure_ascii=False)
 
 
 def urso_source(adata):

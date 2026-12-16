@@ -256,7 +256,7 @@ main{max-width:1200px}
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let STUDIO_FROM=null,HIST=[],REDO=[];
+let STUDIO_FROM=null,HIST=[],REDO=[],EDIT_ORIGIN=null,PENDING_ORIGIN=null;   // EDIT_ORIGIN: the step figure being edited in Plot studio (its edits show on the step afterwards)
 let ST=null,PJ=null,CUR='data',JOB=null,STYLE=null,PLOT={kind:'embedding',args:{basis:'X_umap',color:'leiden'}},REPORT_SEL=null;
 function setFs(f){document.documentElement.dataset.fs=f;localStorage.setItem('um-fs',f);$$('#fsz button').forEach(b=>b.classList.toggle('on',b.dataset.fs===f))}
 function setTheme(t){document.documentElement.dataset.theme=t;localStorage.setItem('uo-theme',t);$$('#theme button').forEach(b=>b.classList.toggle('on',b.dataset.th===t))}
@@ -278,7 +278,8 @@ function navRender(){
   $('#branchSel').innerHTML=`<option value="">main project</option>`+br.map(b=>`<option ${PJ.branch===b?'selected':''}>${esc(b)}</option>`).join('');
 }
 function subFor(s){if(s.key==='plots')return `${(PJ.figures||[]).length} figures saved`;if(s.key==='report')return (PJ.reports||[]).length?`${PJ.reports.length} report(s)`:'PPTX, tables, objects';if(s.key==='subset')return PJ.branch?`in branch ${PJ.branch}`:`${(PJ.branches||[]).length} branches`;return s.sub}
-function go(k){if(k==='plots'&&CUR!=='plots'){STUDIO_FROM=CUR;HIST=[];REDO=[]}CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Branch ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();stepNav();window.scrollTo(0,0)}
+function go(k){if(CUR==='plots'&&k!=='plots')keepStudioEdit();
+  if(k==='plots'&&CUR!=='plots'){STUDIO_FROM=CUR;HIST=[];REDO=[];EDIT_ORIGIN=PENDING_ORIGIN}PENDING_ORIGIN=null;CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Branch ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();stepNav();window.scrollTo(0,0)}
 const stepIdx=()=>Object.fromEntries(ST.steps.map((s,i)=>[s.key,i]));
 function stepNav(){   // ← previous / next → at the bottom of every page except Plot studio (it has its own Back button)
   const P=PAGES(),i=P.findIndex(x=>x.key===CUR),pv=P[i-1],nx=P[i+1],el=$('#stepNav');
@@ -398,14 +399,22 @@ function previews(k){const box=$('#prev');if(!box)return;box.innerHTML='';
   const figs=(PREVIEWS[k]||[]).map(([kind,a,wide])=>{const args=resolveArgs(a);['color','groupby','split'].forEach(x=>{if(args[x]&&!(PJ.obs||[]).some(c=>c.name===args[x]))delete args[x]});return [kind,args,wide]});
   if(figs.length>1){const bar=document.createElement('div');bar.className='row';bar.style.cssText='grid-column:1/-1;align-items:center';
     bar.innerHTML=`<span class="hint" style="flex:1">${figs.length} figures from this step. Click a figure to see it full size.</span><button class="btn sm" id="saveAll">Save all ${figs.length} figures</button>`;box.appendChild(bar);
-    bar.querySelector('#saveAll').onclick=async()=>{let n=0;for(const [kind,args] of figs){try{await jpost('/api/plot/save',{kind,args});n++}catch(e){toast(e.message,1)}}toast(`Saved ${n} figures to figures/`);await refresh()}}
-  figs.forEach(([kind,args,wide])=>box.appendChild(pvCard(kind,args,wide)))}
-function pvCard(kind,args,wide){const d=document.createElement('div');d.className='pv'+(wide?' wide':'');
+    bar.querySelector('#saveAll').onclick=async()=>{let n=0;for(const [kind,args] of figs){const e=(PJ.preview_edits||{})[pvKey(k,kind,args)];try{await jpost('/api/plot/save',e?{kind,args:e.args,style:e.style}:{kind,args});n++}catch(e){toast(e.message,1)}}toast(`Saved ${n} figures to figures/`);await refresh()}}
+  figs.forEach(([kind,args,wide])=>box.appendChild(pvCard(kind,args,wide,k)))}
+function pvKey(step,kind,args){return `${step}|${kind}|`+JSON.stringify(Object.fromEntries(Object.keys(args).sort().map(x=>[x,args[x]])))}
+function keepStudioEdit(){const o=EDIT_ORIGIN;EDIT_ORIGIN=null;if(!o||!PLOT||PLOT.kind!==o.kind)return;
+  if(JSON.stringify({a:PLOT.args,s:STYLE})===o.start)return;   // nothing changed
+  const e={kind:PLOT.kind,args:JSON.parse(JSON.stringify(PLOT.args)),style:JSON.parse(JSON.stringify(STYLE))};
+  PJ.preview_edits=PJ.preview_edits||{};PJ.preview_edits[o.key]=e;jpost('/api/preview_edit',{key:o.key,...e}).then(r=>{PJ.preview_edits=r.preview_edits}).catch(err=>toast(err.message,1))}
+function pvCard(kind,args0,wide,step){const d=document.createElement('div');d.className='pv'+(wide?' wide':'');
+  const key=pvKey(step,kind,args0),ed=(PJ.preview_edits||{})[key],args=ed?ed.args:args0,sty=ed?ed.style:null;
   const lab=(ST.plot_kinds.find(p=>p.key===kind)||{}).label||kind;
-  d.innerHTML=`<div class="pt"><span>${esc(lab)}${args.color?' · '+esc(args.color):''}${args.stage?' · '+args.stage:''}</span><button class="btn sm" data-a="save">Save figure</button><button class="btn sm" data-a="edit">Edit in Plot studio</button></div><div class="msg"><span class="spin"></span> drawing…</div>`;
-  preview(kind,args,null,fitDpi(d.clientWidth-16,(PJ.style||{}).width)).then(url=>{d.querySelector('.msg').outerHTML=`<img src="${url}">`;d.querySelector('img').onclick=()=>zoom(url)}).catch(e=>{d.querySelector('.msg').textContent=e.message});
-  d.querySelector('[data-a=save]').onclick=async()=>{try{await jpost('/api/plot/save',{kind,args});toast('Saved to figures/');await refresh()}catch(e){toast(e.message,1)}};
-  d.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind,args:{...args}};go('plots')};return d}
+  d.innerHTML=`<div class="pt"><span>${esc(lab)}${args.color?' · '+esc(args.color):''}${args.stage?' · '+args.stage:''}${ed?' <span class="hint" title="This figure shows your Plot studio edits">· edited</span>':''}</span>${ed?'<button class="btn sm" data-a="reset" title="Show the default figure again">Reset</button>':''}<button class="btn sm" data-a="save">Save figure</button><button class="btn sm" data-a="edit">Edit in Plot studio</button></div><div class="msg"><span class="spin"></span> drawing…</div>`;
+  preview(kind,args,sty,fitDpi(d.clientWidth-16,(sty||PJ.style||{}).width)).then(url=>{d.querySelector('.msg').outerHTML=`<img src="${url}">`;d.querySelector('img').onclick=()=>zoom(url)}).catch(e=>{d.querySelector('.msg').textContent=e.message});
+  d.querySelector('[data-a=save]').onclick=async()=>{try{await jpost('/api/plot/save',{kind,args,style:sty});toast('Saved to figures/');await refresh()}catch(e){toast(e.message,1)}};
+  if(ed)d.querySelector('[data-a=reset]').onclick=async()=>{try{const r=await jpost('/api/preview_edit',{key,reset:true});PJ.preview_edits=r.preview_edits;d.replaceWith(pvCard(kind,args0,wide,step))}catch(e){toast(e.message,1)}};
+  d.querySelector('[data-a=edit]').onclick=()=>{PLOT={kind,args:JSON.parse(JSON.stringify(args))};if(sty)STYLE=JSON.parse(JSON.stringify(sty));PENDING_ORIGIN={key,kind};go('plots');
+    if(EDIT_ORIGIN)EDIT_ORIGIN.start=JSON.stringify({a:PLOT.args,s:STYLE})};return d}
 let _rsz=0;window.addEventListener('resize',()=>{clearTimeout(_rsz);_rsz=setTimeout(()=>{if($('#pimg')&&typeof drawPlot==='function')drawPlot()},500)});   // redraw sharp after the window changes size
 function fitDpi(px,widthIn){return Math.max(72,Math.min(500,Math.round(Math.max(px,420)*Math.min(2,Math.max(1,window.devicePixelRatio||1))/Math.max(1,+widthIn||5.5))))}   // drawn at the size it is shown (x2 on Retina)
 async function preview(kind,args,style,dpi){

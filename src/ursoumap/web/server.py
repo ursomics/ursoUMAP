@@ -59,7 +59,7 @@ def create_app(token: str | None = None) -> Flask:
     # ------------------------------------------------------------------ state
     def project_state(p: Project):
         a = p.adata
-        return dict(params=p.params, status=p.status(), about={s['key']: p.about_numbers(s['key']) for s in S.STEPS}, done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, autosave=p.autosave, latest={f: p.latest_file(f).name for f in ("h5ad", "rds")}, inspect=_clean(p.inspect_info) if p.inspect_info else None, has_obs=p.meta_target() is not None, style=p.style,
+        return dict(params=p.params, status=p.status(), about={s['key']: p.about_numbers(s['key']) for s in S.STEPS}, done=_clean(p.done), figures=p.figures, labels=p.labels, meta_ops=p.meta_ops, preview_edits=p.preview_edits, autosave=p.autosave, latest={f: p.latest_file(f).name for f in ("h5ad", "rds")}, inspect=_clean(p.inspect_info) if p.inspect_info else None, has_obs=p.meta_target() is not None, style=p.style,
                     outdir=str(p.outdir), name=p.name, branch=p.branch, branches=(st.root.branches if st.root else []),
                     has_data=a is not None, n_cells=int(a.n_obs) if a is not None else 0, n_genes=int(a.n_vars) if a is not None else 0,
                     obs=p.obs_columns(), bases=p.bases(), layers=list(a.layers) if a is not None else [],
@@ -152,6 +152,16 @@ def create_app(token: str | None = None) -> Flask:
         except Exception as e:
             return err(e)
         return jsonify(autosave=p.autosave)
+
+    @app.post("/api/preview_edit")
+    def preview_edit():
+        """A step's figure edited in Plot studio: body {key, kind, args, style}; {key, reset: true} goes back to the default figure."""
+        d = request.get_json() or {}
+        p = P()
+        if not d.get("key"):
+            return err("key missing")
+        p.set_preview_edit(d["key"], None if d.get("reset") else d.get("kind"), d.get("args"), d.get("style"))
+        return jsonify(preview_edits=p.preview_edits)
 
     @app.post("/api/run")
     def run():

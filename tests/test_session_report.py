@@ -73,3 +73,28 @@ def test_web_autosave_and_report(project):
         time.sleep(0.2)
     assert s["status"] == "done", s
     assert any(x.endswith("_packages.pdf") for x in c.get("/api/project").get_json()["pkg_reports"])
+
+
+def test_step_figure_keeps_studio_edit(project):
+    """Edit… on a step figure, change it in Plot studio, go back: the step shows the edited figure (desktop app)."""
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+    import copy
+    from PySide6.QtWidgets import QApplication
+    from ursoumap.qt import app as A
+    from ursoumap.project import preview_key
+    QApplication.instance() or QApplication([])
+    m = A.Main(); m.p = m.root = project; m.style = copy.deepcopy(project.style)
+    m.go("cellcycle")
+    key = preview_key("cellcycle", "cellcycle", {})
+    m.edit_in_studio("cellcycle", {}, key)
+    m.go("cellcycle")
+    assert key not in project.preview_edits                       # opened and went back without a change: nothing kept
+    m.edit_in_studio("cellcycle", {}, key)
+    m.style["legend"] = "none" if m.style.get("legend") != "none" else "right"
+    m.go("cellcycle")
+    try:
+        assert project.preview_edits[key]["style"]["legend"] == m.style["legend"]
+    finally:
+        project.set_preview_edit(key)
