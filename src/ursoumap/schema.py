@@ -123,11 +123,7 @@ STEPS = [
              F(key="n_neighbors", label="Neighbors", type="int", default=15, min=2, max=200, help="More neighbors = more global structure, smoother UMAP."),
              F(key="embedding", label="2-D embedding", type="choice", default="umap",
                choices=ch(("umap", "UMAP (default)"), ("pacmap", "PaCMAP (keeps the global layout better)"), ("trimap", "TriMAP (global structure, a bit slower)")),
-               help="UMAP: the standard; shows local clusters well, but distances between far-apart groups mean little. "
-                    "PaCMAP: keeps the layout between groups (which are near, which are far) better than UMAP, at about the same speed. "
-                    "TriMAP: also puts global structure first, using triplets of cells; a bit slower. "
-                    "Every figure afterwards (clusters, markers, Plot studio) uses this embedding, with axes named after it. "
-                    "Clustering does not change: it uses the neighbor graph, not the 2-D embedding."),
+               help="UMAP: standard, local clusters. PaCMAP: better global layout. TriMAP: global, slower. Clustering unchanged."),
              F(key="min_dist", label="UMAP min_dist", type="float", default=0.3, min=0.0, max=1.0, step=0.05, when={"embedding": ["umap"]}, help="Smaller = tighter clumps."),
              F(key="spread", label="UMAP spread", type="float", default=1.0, min=0.1, max=5.0, step=0.1, when={"embedding": ["umap"]}),
              F(key="seed", label="Random seed", type="int", default=0, min=0, max=999999),
