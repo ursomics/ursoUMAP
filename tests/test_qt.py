@@ -20,4 +20,4 @@ def test_pages_build(project):
         t = time.time()
         while time.time() - t < 0.3:
             qa.processEvents()
-    assert m.nav.count() == len(A.PAGES) == 12
+    assert m.nav.count() + m.nav_tools.count() == len(A.PAGES) == 12 and m.nav.count() == 9

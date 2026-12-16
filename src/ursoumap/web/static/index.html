@@ -72,16 +72,17 @@ aside.side{background:var(--panel);border-right:1px solid var(--line);padding:22
 .brand .logo{width:38px;height:38px;border-radius:9px;display:block;flex:none;object-fit:contain}
 .brand b{font-size:calc(19px * var(--k));letter-spacing:-.3px}.brand b span{color:var(--accent)}
 .brand small{display:block;color:var(--mute);font-size:calc(11px * var(--k));margin-top:-2px}
-#nav{display:flex;flex-direction:column;gap:2px}
-#nav button{display:flex;align-items:center;gap:12px;text-align:left;border:0;background:none;padding:10px 10px;border-radius:10px;cursor:pointer;color:var(--mute);font:inherit}
-#nav button:hover{background:var(--chip)}
-#nav button .n{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:calc(12px * var(--k));font-weight:700;flex:none;background:var(--bg);color:var(--mute)}
-#nav button .t{display:block;font-weight:600;color:var(--ink);font-size:calc(13.5px * var(--k));line-height:1.2}
-#nav button .s{display:block;font-size:calc(11.5px * var(--k));margin-top:2px}
-#nav button.on{background:var(--chip)}
-#nav button.on .n{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-#nav button.done .n{background:var(--ok);border-color:var(--ok);color:#fff}
-#nav button.bad .n{background:var(--err);border-color:var(--err);color:#fff}
+#nav,#nav2{display:flex;flex-direction:column;gap:2px}
+.navh{font-size:calc(11px * var(--k));font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--mute);padding:4px 10px 0}
+:is(#nav,#nav2) button{display:flex;align-items:center;gap:12px;text-align:left;border:0;background:none;padding:10px 10px;border-radius:10px;cursor:pointer;color:var(--mute);font:inherit}
+:is(#nav,#nav2) button:hover{background:var(--chip)}
+:is(#nav,#nav2) button .n{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:calc(12px * var(--k));font-weight:700;flex:none;background:var(--bg);color:var(--mute)}
+:is(#nav,#nav2) button .t{display:block;font-weight:600;color:var(--ink);font-size:calc(13.5px * var(--k));line-height:1.2}
+:is(#nav,#nav2) button .s{display:block;font-size:calc(11.5px * var(--k));margin-top:2px}
+:is(#nav,#nav2) button.on{background:var(--chip)}
+:is(#nav,#nav2) button.on .n{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+:is(#nav,#nav2) button.done .n{background:var(--ok);border-color:var(--ok);color:#fff}
+:is(#nav,#nav2) button.bad .n{background:var(--err);border-color:var(--err);color:#fff}
 .sys{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
 .sys h4{margin:0 0 8px;font-size:calc(11px * var(--k));text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
 .sys .it{display:flex;align-items:center;gap:8px;font-size:calc(12px * var(--k));padding:2px 6px;color:var(--mute)}
@@ -116,7 +117,7 @@ main{max-width:1080px;padding:18px 36px 70px}
 .stat{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
 .stat span{background:var(--chip);border-radius:8px;padding:6px 10px;font-size:calc(12.5px * var(--k))}.stat b{font-size:calc(15px * var(--k))}
 .foot{display:flex;gap:8px;margin-top:6px}
-@media (max-width:860px){.app{grid-template-columns:1fr}aside.side{position:static;height:auto;flex-direction:column}#nav{flex-direction:row;overflow:auto}#nav button .s{display:none}.sys{display:none}.topbar,main{padding-left:18px;padding-right:18px}}
+@media (max-width:860px){.app{grid-template-columns:1fr}aside.side{position:static;height:auto;flex-direction:column}#nav,#nav2{flex-direction:row;overflow:auto}:is(#nav,#nav2) button .s{display:none}.sys{display:none}.topbar,main{padding-left:18px;padding-right:18px}}
 input[type=checkbox],input[type=radio]{width:26px!important;height:26px!important;min-width:26px;accent-color:var(--accent);cursor:pointer;vertical-align:middle;flex:none}
 label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:center}
 /* ===== ursoUMAP additions ===== */
@@ -211,9 +212,9 @@ label.f{font-size:calc(var(--fs) - 1px)}
 .topbar h2{font-size:calc(var(--fs) + 11px)}
 .hint,.opt span,.seg span{font-size:calc(var(--fs) - 2px)}
 .xh{font-size:calc(var(--fs) - 0.5px)}.xhelp{font-size:calc(var(--fs) + 1px)}
-#nav button{padding:11px 10px}
-#nav button .t{font-size:calc(var(--fs) - 0.5px)}#nav button .s{font-size:calc(var(--fs) - 2.5px)}
-#nav button .n{width:calc(var(--fs) + 14px);height:calc(var(--fs) + 14px);font-size:calc(var(--fs) - 2px)}
+:is(#nav,#nav2) button{padding:11px 10px}
+:is(#nav,#nav2) button .t{font-size:calc(var(--fs) - 0.5px)}:is(#nav,#nav2) button .s{font-size:calc(var(--fs) - 2.5px)}
+:is(#nav,#nav2) button .n{width:calc(var(--fs) + 14px);height:calc(var(--fs) + 14px);font-size:calc(var(--fs) - 2px)}
 .brand b{font-size:calc(var(--fs) + 5px)}.brand small{font-size:calc(var(--fs) - 3px)}
 .sys h4{font-size:calc(var(--fs) - 3px)}.sys .it{font-size:calc(var(--fs) - 2px)}
 .sys .it{height:calc(var(--fs) + 16px);padding-top:0;padding-bottom:0}.sys .it .inst{min-height:0;height:calc(var(--fs) + 10px);padding:0 10px;font-size:calc(var(--fs) - 3px)} /* every tool row the same height */
@@ -245,8 +246,11 @@ main{max-width:1200px}
 <aside class="side">
   <div class="brand"><img class="logo" src="/logo.png" alt="ursoUMAP logo"><div><b>urso<span>UMAP</span></b><small>.h5ad / .rds &rarr; clusters &amp; report</small></div></div>
   <div class="branchbox hide" id="branchBox">Subset<select id="branchSel"></select></div>
+  <div class="navh">Steps</div>
   <div id="nav"></div>
   <button class="btn pri" id="runAllBtn" title="Run every step that has not been run yet (or is out of date)">&#9654;&ensp;Run remaining steps</button>
+  <div class="navh" style="margin-top:6px">Tools</div>
+  <div id="nav2" class="navg"></div>
   <div class="sys"><div class="fsz" id="fsz" title="Text size"><button data-fs="normal" title="Normal text">A</button><button data-fs="large" title="Large text (default)">A</button><button data-fs="larger" title="Larger text">A</button></div><div class="theme" id="theme"><button data-th="light">☀︎ Light</button><button data-th="system">Auto</button><button data-th="dark">☾ Dark</button></div><h4>Packages in this machine</h4><div class="hint" style="font-size:calc(11.5px * var(--k));margin:-2px 0 8px;line-height:1.35">Add-on software ursoUMAP uses. Green = installed and ready. Red = not installed; you only need it for the option it belongs to. Hover a name to see which step uses it.</div><div id="sysList"></div><div class="pkgrep"><button class="btn sm" id="pkgRepBtn" title="Word or PDF file in sessionInfo style: OS, Python and R versions, the packages this analysis used with their versions, and the methods and settings of this project">Package report</button><select id="pkgRepFmt" title="File type"><option value="docx">DOCX</option><option value="pdf">PDF</option></select></div><div class="copy">© 2026 J. Ursus (@ursomics)</div></div>
 </aside>
 <div class="content">
@@ -277,21 +281,24 @@ function logln(s){const l=$('#log');l.textContent+=s+'\n';l.scrollTop=1e9}
 const PAGES=()=>[...ST.steps,...ST.extra];
 function navRender(){
   const st=PJ.status||{};
-  $('#nav').innerHTML=PAGES().map(s=>{const x=st[s.key]||{};const cls=[s.key===CUR?'on':'',x.done?(x.stale?'bad':'done'):''].join(' ');
+  const btn=s=>{const x=st[s.key]||{};const cls=[s.key===CUR?'on':'',x.done?(x.stale?'bad':'done'):''].join(' ');
     const sub=x.done?(x.stale?'⚠ out of date · ':'')+x.summary:(x.skipped?x.summary:subFor(s));
-    return `<button data-s="${s.key}" class="${cls}"><span class="n">${s.n}</span><span><span class="t">${esc(s.title)}</span><span class="s">${esc(sub)}</span></span></button>`}).join('');
-  $$('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.s));
+    return `<button data-s="${s.key}" class="${cls}"><span class="n">${s.n}</span><span><span class="t">${esc(s.title)}</span><span class="s">${esc(sub)}</span></span></button>`};
+  const steps=new Set(ST.steps.map(s=>s.key));
+  $('#nav').innerHTML=PAGES().filter(s=>steps.has(s.key)).map(btn).join('');   // steps 1-9 make the data
+  $('#nav2').innerHTML=PAGES().filter(s=>!steps.has(s.key)).map(btn).join('');   // tools use it (not numbered)
+  $$('#nav button,#nav2 button').forEach(b=>b.onclick=()=>go(b.dataset.s));
   const br=PJ.branches||[];$('#branchBox').classList.toggle('hide',!br.length&&!PJ.branch);
   $('#branchSel').innerHTML=`<option value="">main project (all cells)</option>`+br.map(b=>`<option ${PJ.branch===b?'selected':''}>${esc(b)}</option>`).join('');
 }
-function subFor(s){if(s.key==='plots')return `${(PJ.figures||[]).length} figures saved`;if(s.key==='report')return (PJ.reports||[]).length?`${PJ.reports.length} report(s)`:'PPTX, tables, objects';if(s.key==='subset')return PJ.branch?`in subset ${PJ.branch}`:`${(PJ.branches||[]).length} branches`;return s.sub}
+function subFor(s){if(s.key==='plots')return `${(PJ.figures||[]).length} figures saved`;if(s.key==='report')return (PJ.reports||[]).length?`${PJ.reports.length} report(s)`:'PPTX, DOCX, tables, objects';if(s.key==='subset')return PJ.branch?`in subset ${PJ.branch}`:`${(PJ.branches||[]).length} subset${(PJ.branches||[]).length===1?'':'s'}`;return s.sub}
 function go(k){if(CUR==='plots'&&k!=='plots')keepStudioEdit();
   if(k==='plots'&&CUR!=='plots'){STUDIO_FROM=CUR;HIST=[];REDO=[];EDIT_ORIGIN=PENDING_ORIGIN}PENDING_ORIGIN=null;CUR=k;const s=PAGES().find(x=>x.key===k);$('#stepTitle').textContent=s.title;$('#stepSub').textContent=s.key in stepIdx()?(PJ.branch?`Subset ${PJ.branch} · `:'')+s.sub:s.sub;navRender();render();stepNav();window.scrollTo(0,0)}
 const stepIdx=()=>Object.fromEntries(ST.steps.map((s,i)=>[s.key,i]));
 function stepNav(){   // ← previous / next → at the bottom of every page except Plot studio (it has its own Back button)
   const P=PAGES(),i=P.findIndex(x=>x.key===CUR),pv=P[i-1],nx=P[i+1],el=$('#stepNav');
   if(CUR==='plots'){el.innerHTML='';return}
-  el.innerHTML=(pv?`<button class="btn" data-go="${pv.key}" title="Previous step">←&ensp;${pv.n}. ${esc(pv.title)}</button>`:'<span></span>')+(nx?`<button class="btn" data-go="${nx.key}" title="Next step">Next: ${nx.n}. ${esc(nx.title)}&ensp;→</button>`:'');
+  el.innerHTML=(pv?`<button class="btn" data-go="${pv.key}" title="Previous step">←&ensp;${typeof pv.n==='number'?pv.n+'. ':''}${esc(pv.title)}</button>`:'<span></span>')+(nx?`<button class="btn" data-go="${nx.key}" title="Next step">Next: ${typeof nx.n==='number'?nx.n+'. ':''}${esc(nx.title)}&ensp;→</button>`:'');
   el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go))}
 function render(){const m=$('#main');const s=ST.steps.find(x=>x.key===CUR);
   if(s)return renderStep(m,s);if(CUR==='plots')return renderStudio(m);if(CUR==='report')return renderReport(m);if(CUR==='subset')return renderSubset(m)}
@@ -683,7 +690,7 @@ function renderReport(m){
    <label class="f">Markers of<select id="r_mgb">${obsOpts(gb,true,false)}</select></label><label class="f">Genes per cluster<input type="number" id="r_mtop" value="${PJ.params.markers.top_n||10}" min="1" max="30"></label>
    <label class="f">Clusters per slide<input type="number" id="r_mcps" value="8" min="2" max="20"></label>
    <label class="f">Show labels from<select id="r_lab"><option value="">(none)</option>${labs.map(l=>`<option>${esc(l)}</option>`).join('')}</select></label></div>
-   <div class="runbar"><button class="btn pri" id="buildRep">Build PPTX report</button><span id="repOut" class="out"></span></div>
+   <div class="runbar"><button class="btn pri" id="buildRep">Build PPTX report</button><button class="btn" id="buildDocx" title="The same report as a Word document: summary, settings, each figure with its title and legend, marker genes">Build Word report (.docx)</button><span id="repOut" class="out"></span></div>
    ${(PJ.reports||[]).length?`<p class="hint">Earlier reports: ${PJ.reports.map(r=>`<a href="/api/file?path=${encodeURIComponent(r)}">${esc(r.split('/').pop())}</a>`).join(' · ')}</p>`:''}</div>
   <div class="card"><h2>Package report</h2><p class="d">A record of the software behind this analysis, in the style of R's <code>sessionInfo()</code>: operating system and platform, Python and R versions, every Python and R package ursoUMAP uses with its version and whether it is installed (and whether this project used it), and the methods and settings of each step you ran. It lists only the packages this analysis actually used (from the steps and options you ran); tick the box below to list every package ursoUMAP can use instead. Handy for a methods section or for repeating the analysis on another machine.</p>
    <div class="fld"><label class="chk"><input type="checkbox" id="pkgAll">List every package ursoUMAP can use (installed or not), not only the ones this analysis used</label></div>
@@ -702,9 +709,10 @@ function renderReport(m){
   $('#tplFile').onchange=async()=>{const f=$('#tplFile').files[0];if(!f)return;const fd=new FormData();fd.append('file',f);
     try{const r=await (await api('/api/report/template',{method:'POST',body:fd})).json();if(r.error)throw new Error(r.error);PJ.templates=r.templates;localStorage.setItem('um-tpl',r.name);toast('Template added: '+r.name);go('report')}catch(e){toast(e.message,1)}};
   wirePanels();
-  $('#buildRep').onclick=async()=>{localStorage.setItem('um-author',$('#r_author').value);localStorage.setItem('um-tpl',$('#r_tpl').value);const ids=(PJ.figures||[]).map(f=>f.id).filter(x=>REPORT_SEL.includes(x));
+  $('#buildDocx').onclick=()=>buildRep('docx');$('#buildRep').onclick=()=>buildRep('pptx');
+  async function buildRep(fmt){localStorage.setItem('um-author',$('#r_author').value);localStorage.setItem('um-tpl',$('#r_tpl').value);const ids=(PJ.figures||[]).map(f=>f.id).filter(x=>REPORT_SEL.includes(x));
     const opt={title:$('#r_title').value,subtitle:$('#r_sub').value,author:$('#r_author').value,file_name:$('#r_file').value,title_slide:$('#r_ts').checked,summary_slide:$('#r_sum').checked,params_slide:$('#r_par').checked,captions:$('#r_cap').checked,template:$('#r_tpl').value,marker_slides:$('#r_mk').checked,marker_groupby:$('#r_mgb').value,marker_top:+$('#r_mtop').value,clusters_per_slide:+$('#r_mcps').value,label_col:$('#r_lab').value};
-    const r=await jpost('/api/report',{ids,options:opt});follow(r.job,j=>{if(j.status==='done'&&j.result){const rel=j.result.replace(PJ.outdir+'/','');$('#repOut').innerHTML=`<a href="/api/file?path=${encodeURIComponent(rel)}">Download ${esc(rel.split('/').pop())}</a>`}})};
+    const r=await jpost('/api/report',{ids,options:opt,fmt});follow(r.job,j=>{if(j.status==='done'&&j.result){const rel=j.result.replace(PJ.outdir+'/','');$('#repOut').innerHTML=`<a href="/api/file?path=${encodeURIComponent(rel)}">Download ${esc(rel.split('/').pop())}</a>`}})}
   $('#pkgDocx').onclick=()=>pkgReport('docx','#pkgOut',$('#pkgAll').checked);$('#pkgPdf').onclick=()=>pkgReport('pdf','#pkgOut',$('#pkgAll').checked);
   $('#expH5').onclick=async()=>{const r=await jpost('/api/export',{rds:false});follow(r.job)};$('#expRds').onclick=async()=>{const r=await jpost('/api/export',{rds:true});follow(r.job)};
 }

@@ -671,12 +671,38 @@ def _pdf(info, out):
     def put(x, y, s, size, color=DARK, bold=False, family=FONT):
         state["fig"].text(x / W, y / H, s, fontsize=size, color=color, family=family, fontweight="bold" if bold else "normal", va="top")
 
-    def wrap(s, width_in, size, mono=False):
-        per = max(4, int(width_in * 72 / (size * (0.61 if mono else 0.56))))
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.font_manager import FontProperties
+    rend = FigureCanvasAgg(Figure(dpi=72)).get_renderer()
+    _w = {}
+
+    def width(s, size, mono=False, bold=False):
+        """Width of the text in inches, measured with the font the PDF uses."""
+        k = (s, size, mono, bold)
+        if k not in _w:
+            fp = FontProperties(family=MONO if mono else FONT, size=size, weight="bold" if bold else "normal")
+            _w[k] = rend.get_text_width_height_descent(s, fp, ismath=False)[0] / 72
+        return _w[k]
+
+    def wrap(s, width_in, size, mono=False, bold=False):
+        """Lines that fit `width_in`, measured (so the row and band heights always match the text)."""
         out_ = []
         for part in str(s).split("\n"):
-            out_ += textwrap.wrap(part, per, break_long_words=True, break_on_hyphens=False) or [""]
-        return out_
+            words, line = part.split(" "), ""
+            for wd in words:
+                cand = wd if not line else f"{line} {wd}"
+                if width(cand, size, mono, bold) <= width_in:
+                    line = cand; continue
+                if line:
+                    out_.append(line)
+                while width(wd, size, mono, bold) > width_in and len(wd) > 1:   # a word longer than the cell: break it
+                    k = len(wd)
+                    while k > 1 and width(wd[:k], size, mono, bold) > width_in:
+                        k -= 1
+                    out_.append(wd[:k]); wd = wd[k:]
+                line = wd
+            out_.append(line)
+        return out_ or [""]
 
     def para(s, size=9.5, color=DARK, bold=False, gap=0.06, mono=False):
         lh = size * 1.35 / 72
@@ -691,22 +717,26 @@ def _pdf(info, out):
     def table(hdr, rows, fracs, size=7.5):
         widths = [f * CW for f in fracs]; lh = size * 1.3 / 72; pad = 0.05
 
-        def row_h(cells):
-            return max(len(wrap(c, w - 2 * pad, size)) for c, w in zip(cells, widths)) * lh + 2 * pad
+        def lines(cells, kind):
+            return [wrap(c, w - 2 * pad, size, bold=(kind == "hdr" or j == 0)) for j, (c, w) in enumerate(zip(cells, widths))]
+
+        def row_h(cells, kind="row"):
+            return max(len(x) for x in lines(cells, kind)) * lh + 2 * pad
 
         def draw(cells, kind):
-            h = row_h(cells); f = state["fig"]; y = state["y"]
+            h = row_h(cells, kind); f = state["fig"]; y = state["y"]
             fill = ACCENT if kind == "hdr" else (STRIPE if kind == "odd" else None)
             if fill:
                 f.patches.append(Rectangle((L, y - h), CW, h, transform=f.dpi_scale_trans, facecolor=fill, edgecolor="none", figure=f))
             x = L
-            for j, (c, w) in enumerate(zip(cells, widths)):
+            for j, ((c, w), ls) in enumerate(zip(zip(cells, widths), lines(cells, kind))):
                 col = "#FFFFFF" if kind == "hdr" else ("#C0392B" if c == "not installed" else DARK)
-                put(x + pad, y - pad, "\n".join(wrap(c, w - 2 * pad, size)), size, col, kind == "hdr" or j == 0)
+                for i, ln in enumerate(ls):   # one text per line at a fixed spacing: the band height is exactly lines × lh
+                    put(x + pad, y - pad - i * lh, ln, size, col, kind == "hdr" or j == 0)
                 x += w
             state["y"] -= h
 
-        need(row_h(hdr) + row_h(rows[0]) if rows else row_h(hdr)); draw(hdr, "hdr")
+        need(row_h(hdr, "hdr") + row_h([str(x) for x in rows[0]]) if rows else row_h(hdr, "hdr")); draw(hdr, "hdr")
         for i, r in enumerate(rows):
             r = [str(x) for x in r]
             if state["y"] - row_h(r) < B:

@@ -166,6 +166,11 @@ class Project:
                 if k in self.done:
                     self.done[k]["stale"] = True
             self.done[step].pop("stale", None)
+            if step == "data" and prm.get("use_existing", True):
+                from .steps.existing import import_existing
+                imp = import_existing(self, self.adata)
+                if imp:
+                    info["imported"] = imp
             if self.params["data"].get("checkpoints", True):
                 self.write_checkpoint(step)
             else:

@@ -69,7 +69,8 @@ def create_app(token: str | None = None) -> Flask:
                     has_data=a is not None, n_cells=int(a.n_obs) if a is not None else 0, n_genes=int(a.n_vars) if a is not None else 0,
                     obs=p.obs_columns(), bases=p.bases(), layers=list(a.layers) if a is not None else [],
                     tables=sorted(str(x.relative_to(p.outdir)) for x in (p.outdir / "tables").glob("*") if x.is_file()) if (p.outdir / "tables").exists() else [],
-                    reports=sorted(str(x.relative_to(p.outdir)) for x in (p.outdir / "report").glob("*.pptx")) if (p.outdir / "report").exists() else [],
+                    reports=sorted(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*.pptx"), *(p.outdir / "report").glob("*.docx")]
+                                   if not x.name.endswith("_packages.docx")) if (p.outdir / "report").exists() else [],
                     templates=_templates(p), figures_pdf=(p.outdir / "figures" / "Figures.pdf").exists(),
                     exports=sorted(str(x.relative_to(p.outdir)) for x in [*p.outdir.glob("*_final.*"), *p.outdir.glob("*_latest.h5ad"), *p.outdir.glob("*_latest.rds")]) if p.outdir.exists() else [],
                     pkg_reports=sorted(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else [],
@@ -471,7 +472,11 @@ def create_app(token: str | None = None) -> Flask:
         from .. import report as R
         d = request.get_json() or {}
         p = P()
-        j = start_job("Build PPTX report", lambda: R.build(p, d.get("ids") or [], d.get("options") or {}), p)
+        if d.get("fmt") == "docx":   # the same report as a Word document
+            from ..report.docx_report import build as build_docx
+            j = start_job("Build Word report", lambda: build_docx(p, d.get("ids") or [], d.get("options") or {}), p)
+        else:
+            j = start_job("Build PPTX report", lambda: R.build(p, d.get("ids") or [], d.get("options") or {}), p)
         return jsonify(job=j.id)
 
     @app.post("/api/packages_report")

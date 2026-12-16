@@ -771,7 +771,7 @@ def composition(p, args, style):
     for c in frac.columns:
         ax.barh(frac.index, frac[c], left=left, color=cols[c], label=c, edgecolor="white", linewidth=0.3); left += frac[c].values
     from ..steps.cluster import COLUMN
-    is_cl = gb in COLUMN.values() or gb.startswith(("leiden_r", "louvain_r"))   # clusters only, or a cell-type / label column
+    is_cl = gb in COLUMN.values() or gb == _ck(p) or gb.startswith(("leiden_r", "louvain_r"))   # clusters only, or a cell-type / label column
     ax.set_xlabel("% of clusters" if is_cl else "% of cells"); ax.set_ylabel(split); ax.set_xlim(0, 100); ax.invert_yaxis()
     lg = style.get("legend", "right")
     _legend(ax, fig, list(frac.columns), cols, dict(style, legend="none" if lg == "none" else "right"), ct.sum(axis=0).to_dict(), title=gb)

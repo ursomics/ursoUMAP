@@ -211,6 +211,11 @@ class GripSplitter(QSplitter):
 NAV_TITLE, NAV_SUB, NAV_STATE = Qt.UserRole + 1, Qt.UserRole + 2, Qt.UserRole + 3
 
 
+def _num(pg):
+    """'5. ' for a numbered step, '' for a tool."""
+    return f"{pg['n']}. " if isinstance(pg["n"], int) else ""
+
+
 class NavDelegate(QStyledItemDelegate):
     """Sidebar step as in the web UI: numbered circle (magenta when open, green when done, red when out of date),
     bold title, gray subtitle, rounded highlight on the open step."""
@@ -453,14 +458,24 @@ class Main(QMainWindow):
         scaled(t, 1.15); br.addWidget(t, 1); sv.addLayout(br)
         self.branch_box = QComboBox(); self.branch_box.setToolTip("Main project or one of its subsets (Subset & recluster)")
         self.branch_box.activated.connect(lambda i: self.switch_branch(self.branch_box.itemData(i))); sv.addWidget(self.branch_box); self.branch_box.hide()
-        self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setFocusPolicy(Qt.NoFocus)
-        self.nav.setItemDelegate(NavDelegate(self.nav)); self.nav.setMouseTracking(True); self.nav.setUniformItemSizes(False)
-        for pg in PAGES:
-            it = QListWidgetItem(); it.setData(Qt.UserRole, pg["key"]); it.setData(Qt.UserRole + 4, pg["n"])
-            it.setData(NAV_TITLE, pg["title"]); it.setData(NAV_SUB, pg.get("sub", "")); self.nav.addItem(it)
-        self.nav.currentRowChanged.connect(lambda r: self.go(PAGES[r]["key"]) if r >= 0 else None)
-        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.nav.setResizeMode(QListWidget.Adjust); sv.addWidget(self.nav); self.nav.installEventFilter(self)
+        def group(t):
+            l_ = QLabel(t); l_.setStyleSheet("color:gray;font-weight:700;letter-spacing:1px"); scaled(l_, 0.8); return l_
+
+        def nav_list(pages):
+            lw = QListWidget(); lw.setObjectName("nav"); lw.setFocusPolicy(Qt.NoFocus)
+            lw.setItemDelegate(NavDelegate(lw)); lw.setMouseTracking(True); lw.setUniformItemSizes(False)
+            for pg in pages:
+                it = QListWidgetItem(); it.setData(Qt.UserRole, pg["key"]); it.setData(Qt.UserRole + 4, pg["n"])
+                it.setData(NAV_TITLE, pg["title"]); it.setData(NAV_SUB, pg.get("sub", "")); lw.addItem(it)
+            lw.currentRowChanged.connect(lambda r, pages=pages: self.go(pages[r]["key"]) if r >= 0 else None)
+            lw.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); lw.setResizeMode(QListWidget.Adjust); lw.installEventFilter(self)
+            return lw
+        # Steps (numbered: they make the data) with Run remaining steps under them, then Tools (use the data, not numbered)
+        sv.addWidget(group("STEPS"))
+        self.nav = nav_list(S.STEPS); sv.addWidget(self.nav)
         self.run_side = primary("▶  Run remaining steps"); self.run_side.setMinimumHeight(36); self.run_side.clicked.connect(self.run_remaining); sv.addWidget(self.run_side)
+        sv.addSpacing(8); sv.addWidget(group("TOOLS"))
+        self.nav_tools = nav_list(S.EXTRA_PAGES); sv.addWidget(self.nav_tools)
         sv.addStretch(1)
         ln = QFrame(); ln.setObjectName("sideline"); ln.setFixedHeight(1); sv.addWidget(ln)
         # text size and theme switches, as in the web UI
@@ -550,7 +565,7 @@ class Main(QMainWindow):
         v = mb.addMenu("&View")
         for pg in PAGES:
             a = v.addAction(pg["title"], lambda k=pg["key"]: self.go(k))
-            if pg["n"] <= 9:
+            if isinstance(pg["n"], int) and pg["n"] <= 9:
                 a.setShortcut(QKeySequence(f"Ctrl+{pg['n']}"))
         v.addSeparator(); a = v.addAction("Open log file", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_FILE)))); a.setShortcut(QKeySequence("Ctrl+J"))
         ap = v.addMenu("Appearance")
@@ -586,7 +601,7 @@ class Main(QMainWindow):
 
     def set_theme(self, mode):
         self.settings.setValue("appearance", mode); apply_appearance(QApplication.instance(), mode); self._style()
-        self.nav.viewport().update(); self._sync_segments()
+        self.nav.viewport().update(); self.nav_tools.viewport().update(); self._sync_segments()
 
     def set_font_size(self, size):
         app = QApplication.instance(); f = QFont(app.font())
@@ -717,10 +732,10 @@ class Main(QMainWindow):
                 sub = ("out of date · " if x.get("stale") else "") + (x["summary"] if (x.get("done") or x.get("skipped")) else pg["sub"])
                 state = "stale" if x.get("stale") else "done" if (x.get("done") or x.get("skipped")) else ""
             else:
-                sub = {"plots": f"{len(self.p.figures)} figures saved", "report": "PPTX, tables, objects",
+                sub = {"plots": f"{len(self.p.figures)} figures saved", "report": "PPTX, DOCX, tables, objects",
                        "subset": f"subset {self.p.branch}" if self.p.branch else f"{len(self.root.branches)} subset" + ("" if len(self.root.branches) == 1 else "s")}[k]; state = ""
             sub = sub if len(sub) < 70 else sub[:68] + "…"
-            it = self.nav.item(i); it.setData(NAV_SUB, sub); it.setData(NAV_STATE, state)
+            lw, r = self._nav_at(k); it = lw.item(r); it.setData(NAV_SUB, sub); it.setData(NAV_STATE, state)
         self._fit_nav(); QTimer.singleShot(0, self._fit_nav)   # again once the sidebar width has settled
 
     def _about_card(self, s):
@@ -791,15 +806,21 @@ class Main(QMainWindow):
         if obj is getattr(self, "stack", None) and e.type() == QEvent.Resize:
             QTimer.singleShot(0, self._fit_studio)
         # the step list's font or width changes after zoom/theme/resize: refit its height so no step is cut off
-        if obj is getattr(self, "nav", None) and e.type() in (QEvent.FontChange, QEvent.Resize, QEvent.StyleChange):
+        if obj in (getattr(self, "nav", None), getattr(self, "nav_tools", None)) and e.type() in (QEvent.FontChange, QEvent.Resize, QEvent.StyleChange):
             QTimer.singleShot(0, self._fit_nav)
         return super().eventFilter(obj, e)
 
+    def _nav_at(self, key):
+        """(list, row) of a page in the sidebar: the Steps list or the Tools list."""
+        ks = [s["key"] for s in S.STEPS]
+        return (self.nav, ks.index(key)) if key in ks else (self.nav_tools, [s["key"] for s in S.EXTRA_PAGES].index(key))
+
     def _fit_nav(self):
         # height = where the laid-out last step ends, so the list never scrolls or clips
-        self.nav.scrollToTop(); self.nav.doItemsLayout()
-        last = self.nav.visualItemRect(self.nav.item(self.nav.count() - 1))
-        self.nav.setFixedHeight(last.bottom() + 2 * self.nav.frameWidth() + 6)
+        for lw in (self.nav, self.nav_tools):
+            lw.scrollToTop(); lw.doItemsLayout()
+            last = lw.visualItemRect(lw.item(lw.count() - 1))
+            lw.setFixedHeight(last.bottom() + 2 * lw.frameWidth() + 6)
         self.branch_box.clear(); self.branch_box.addItem("main project (all cells)", "")
         for b in self.root.branches:
             self.branch_box.addItem(f"subset: {b}", b)
@@ -824,8 +845,9 @@ class Main(QMainWindow):
             self._studio_from_next = self.cur
         self.cur = key
         i = [p["key"] for p in PAGES].index(key)
-        if self.nav.currentRow() != i:
-            self.nav.blockSignals(True); self.nav.setCurrentRow(i); self.nav.blockSignals(False)
+        lw, r = self._nav_at(key)
+        for other in (self.nav, self.nav_tools):   # one highlighted page across both groups
+            other.blockSignals(True); other.setCurrentRow(r if other is lw else -1); other.blockSignals(False)
         old = self.stack.currentWidget()
         pg = PAGES[i]
         w = self.page(pg["title"], (f"Subset {self.p.branch} · " if self.p.branch else "") + pg["sub"])
@@ -847,11 +869,11 @@ class Main(QMainWindow):
         """← Previous step / Next step → at the bottom of a page, named after the pages they open."""
         bar = QWidget(); h = QHBoxLayout(bar); h.setContentsMargins(0, 10, 0, 4)
         if i > 0:
-            pv = PAGES[i - 1]; b = scaled(QPushButton(f"←  {pv['n']}. {pv['title']}".replace('&', '&&')), 1.0)
+            pv = PAGES[i - 1]; b = scaled(QPushButton(f"←  {_num(pv)}{pv['title']}".replace('&', '&&')), 1.0)
             b.setToolTip("Previous step"); b.clicked.connect(lambda: self.go(pv["key"])); h.addWidget(b)
         h.addStretch(1)
         if i + 1 < len(PAGES):
-            nx = PAGES[i + 1]; b = scaled(QPushButton(f"Next: {nx['n']}. {nx['title']}  →".replace('&', '&&')), 1.0, True)
+            nx = PAGES[i + 1]; b = scaled(QPushButton(f"Next: {_num(nx)}{nx['title']}  →".replace('&', '&&')), 1.0, True)
             b.setToolTip("Next step"); b.clicked.connect(lambda: self.go(nx["key"])); h.addWidget(b)
         return bar
 
@@ -1866,20 +1888,24 @@ class Main(QMainWindow):
                   dict(key="clusters_per_slide", label="Clusters per slide", type="int", default=8, min=2, max=20),
                   dict(key="label_col", label="Show labels from", type="choice", default="", choices=[["", "(none)"]] + [[k, k] for k in p.labels])]
         rf = Form(fields, {}, self.obs_cols); cv.addWidget(rf)
-        row = QHBoxLayout(); bb = primary("Build PPTX report"); row.addWidget(bb); self.rep_out = QLabel(""); self.rep_out.setOpenExternalLinks(True); row.addWidget(self.rep_out, 1)
+        row = QHBoxLayout(); bb = primary("Build PPTX report"); row.addWidget(bb)
+        bw = QPushButton("Build Word report (.docx)"); bw.setToolTip("The same report as a Word document: summary, settings, each figure with its title and legend, marker genes")
+        row.addWidget(bw); self.rep_out = QLabel(""); self.rep_out.setOpenExternalLinks(True); row.addWidget(self.rep_out, 1)
         cv.addLayout(row)
 
-        def build():
+        def build(fmt="pptx"):
             ids = [self.rep_list.item(i).data(Qt.UserRole) for i in range(self.rep_list.count()) if self.rep_list.item(i).checkState() == Qt.Checked]
             order = [self.rep_list.item(i).data(Qt.UserRole) for i in range(self.rep_list.count())]
             pos = {k: i for i, k in enumerate(order)}; p.figures.sort(key=lambda f: pos.get(f["id"], 10 ** 6)); p.save()
             self.report_sel = ids; o = rf.values(); self.settings.setValue("author", o.get("author", ""))
             o["template"] = tplc.currentData() or ""; self.settings.setValue("template", o["template"])
             from .. import report as R
-            self.task("Build PPTX report", lambda: R.build(p, ids, o),
+            from ..report.docx_report import build as build_docx
+            self.task("Build Word report" if fmt == "docx" else "Build PPTX report", lambda: (build_docx if fmt == "docx" else R.build)(p, ids, o),
                       lambda out: (self.go("report"), self.rep_out.setText(f"<a href='{QUrl.fromLocalFile(out).toString()}'>Open {Path(out).name}</a>")))
-        bb.clicked.connect(build); v.addWidget(c)
-        reps = sorted((p.outdir / "report").glob("*.pptx")) if (p.outdir / "report").exists() else []
+        bb.clicked.connect(lambda: build("pptx")); bw.clicked.connect(lambda: build("docx")); v.addWidget(c)
+        reps = sorted(x for x in [*(p.outdir / "report").glob("*.pptx"), *(p.outdir / "report").glob("*.docx")]
+                      if not x.name.endswith("_packages.docx")) if (p.outdir / "report").exists() else []
         if reps:
             l = QLabel("Reports: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in reps)); l.setOpenExternalLinks(True); cv.addWidget(l)
         c, cv = card("Package report", "A record of the software behind this analysis, in the style of R's sessionInfo(): operating system and platform, "

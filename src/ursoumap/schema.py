@@ -38,6 +38,10 @@ STEPS = [
              F(key="name", label="Project name", type="text", default="project"),
              F(key="outdir", label="Output folder", type="dir", default="ursoumap_out", help="Everything ursoUMAP makes is saved here: a checkpoint after each step, tables, figures and the PPTX report. "
                     "Use one folder per dataset; open it again later (Open earlier output folder…) to continue where you stopped."),
+             F(key="use_existing", label="Use results already in the file", type="bool", default=True,
+               help="If the file is already analysed (it has a UMAP and a cluster column, e.g. a finished Seurat object), steps 2-8 are marked done "
+                    "with its own UMAP, PCA, integration, clusters and cell types, and nothing is recalculated. Run any step again to redo it. "
+                    "Untick to analyse again from the raw counts."),
              F(key="checkpoints", label="Save a checkpoint after every step", type="bool", default=True,
                help="One .h5ad per step in checkpoints/. Lets you reopen the project later at any step. Uses disk space."),
          ]),
@@ -226,9 +230,10 @@ STEP = {s["key"]: s for s in STEPS}
 
 # pages after the analysis steps (no fields of their own here)
 EXTRA_PAGES = [
-    dict(key="subset", n=10, title="Subset & recluster", sub="Subsets"),
-    dict(key="plots", n=11, title="Plot studio", sub="Figures, colors, export"),
-    dict(key="report", n=12, title="Report & export", sub="PPTX, tables, objects"),
+    # tools: not numbered (the numbered steps make the data; these use it), each with a small symbol in the sidebar
+    dict(key="subset", n="✂", title="Subset & recluster", sub="Subsets"),
+    dict(key="plots", n="✎", title="Plot studio", sub="Figures, colors, export"),
+    dict(key="report", n="⇩", title="Report & export", sub="PPTX, DOCX, tables, objects"),
 ]
 
 # ------------------------------------------------------------------------- plot style (Plot studio)
