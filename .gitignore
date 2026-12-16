@@ -13,3 +13,24 @@ ursoumap_demo/
 *.dmg
 *.AppImage
 *.exe
+
+# data and analysis outputs (never commit user data)
+*.h5
+*.loom
+*.mtx
+*.mtx.gz
+*.tsv.gz
+*.csv.gz
+*_ursoumap/
+checkpoints/
+branches/
+data/
+test_data/
+ursoumap_test_data/
+# editors, caches, secrets
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.env
+*.log
+~$*

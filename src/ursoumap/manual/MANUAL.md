@@ -65,13 +65,20 @@ Close and reopen the terminal afterwards, so that `conda` is found.
 
 ### 2.3 Create the ursoUMAP environment
 
-Go to the ursoUMAP folder (the one that holds `environment.yml`) and create the environment:
+Download ursoUMAP from GitHub and create the environment:
 
 ```bash
-cd ~/Projects/ursoSOFT/ursoUMAP_git
+git clone https://github.com/ursomics/ursoUMAP.git
+cd ursoUMAP
 conda env create -f environment.yml
 conda activate ursoumap
 um tools
+```
+
+If you prefer pip, install into an existing Python 3.10–3.12 environment instead:
+
+```bash
+pip install "ursoumap[desktop] @ git+https://github.com/ursomics/ursoUMAP.git"
 ```
 
 `um tools` lists the optional packages and whether each one was found.
@@ -109,7 +116,7 @@ export URSO_RSCRIPT=/Library/Frameworks/R.framework/Resources/bin/Rscript
 ### 2.6 Updating
 
 ```bash
-cd ~/Projects/ursoSOFT/ursoUMAP_git
+cd ursoUMAP
 git pull
 conda activate ursoumap
 pip install -e .

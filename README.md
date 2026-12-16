@@ -37,16 +37,27 @@ A desktop app, a web UI and a command line, laid out like [ursoDATA](https://git
 
 Each step saves a checkpoint, so you can go back, change a setting and re-run from there; later steps are marked out of date.
 
-## Install from source
+## Install
 
-You need [Miniforge](https://github.com/conda-forge/miniforge) (conda/mamba).
+You need [Miniforge](https://github.com/conda-forge/miniforge) (conda/mamba) and [git](https://git-scm.com/downloads).
+
+**Recommended (conda environment, Mac / Windows / Linux):**
 
 ```bash
-cd ~/Projects/ursoSOFT/ursoUMAP_git
-conda env create -f environment.yml      # Mac / Windows / Linux
+git clone https://github.com/ursomics/ursoUMAP.git
+cd ursoUMAP
+conda env create -f environment.yml      # or environment-full.yml for scVI + R/Seurat
 conda activate ursoumap
 um tools                                 # shows which optional tools (scVI, R, Seurat, scDblFinder …) were found
 ```
+
+**With pip only** (into an existing Python 3.10–3.12 environment):
+
+```bash
+pip install "ursoumap[desktop] @ git+https://github.com/ursomics/ursoUMAP.git"     # add ,scvi for scVI / scANVI
+```
+
+To update later: `git pull` then `pip install -e .` in the clone, or run the same `pip install` again with `--upgrade`.
 
 | Environment file | What you get | Best for |
 |---|---|---|
@@ -106,7 +117,7 @@ results/
 
 ## Status and limits (v0.1)
 
-* Tested with synthetic data: pytest (24 tests: every step, figures, labels import, report, branches, web API, desktop pages), the Seurat path with Seurat 5 / scDblFinder / decontX / harmony, the web UI in a headless browser and the desktop app offscreen. Not yet run on a large real dataset.
+* Tested with synthetic data and PBMC 3k: pytest (82 tests: every step, figures, labels import, report, branches, web API, desktop pages), the Seurat path with Seurat 5 / scDblFinder / decontX / harmony, the web UI in a headless browser and the desktop app offscreen. Not yet run on a large real dataset.
 * scVI is slow without a GPU or Apple Silicon (MPS). The scIB benchmark subsamples to 60,000 cells.
 * No packaged `.dmg` / `.exe` yet; run from source.
 
