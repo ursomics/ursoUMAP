@@ -80,7 +80,8 @@ jobs:
         run: bash packaging/macos/build_app.sh --no-sign
       - name: Self-test (demo run with the built app)
         run: |
-          dist/app/ursoUMAP.app/Contents/MacOS/ursoUMAP --selftest "$RUNNER_TEMP/selftest"
+          dist/app/ursoUMAP.app/Contents/MacOS/ursoUMAP --selftest "$RUNNER_TEMP/selftest" || { tail -60 "$RUNNER_TEMP/selftest/selftest.log"; exit 1; }
+          tail -5 "$RUNNER_TEMP/selftest/selftest.log"
           ls -R "$RUNNER_TEMP/selftest" | grep -q pptx
       - name: Zip the app
         run: ditto -c -k --keepParent dist/app/ursoUMAP.app dist/ursoUMAP-app-x86_64.zip
@@ -117,7 +118,9 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process -FilePath dist\app\ursoUMAP\ursoUMAP.exe -ArgumentList "--selftest","$env:RUNNER_TEMP\selftest" -PassThru
-          if (-not $p.WaitForExit(1200000)) { $p.Kill(); throw "self-test did not finish in 20 minutes" }
+          $done = $p.WaitForExit(1200000)
+          if (Test-Path "$env:RUNNER_TEMP\selftest\selftest.log") { Get-Content -Tail 60 "$env:RUNNER_TEMP\selftest\selftest.log" }
+          if (-not $done) { Get-Process ursoUMAP -ErrorAction SilentlyContinue | Format-Table Id, StartTime, CPU; Stop-Process -Name ursoUMAP -Force; throw "self-test did not finish in 20 minutes" }
           if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
           if (-not (Get-ChildItem -Recurse "$env:RUNNER_TEMP\selftest" -Filter *.pptx)) { throw "self-test made no report" }
       - uses: actions/upload-artifact@v4
@@ -142,7 +145,8 @@ jobs:
         run: bash packaging/linux/build_appimage.sh
       - name: Self-test (demo run with the built app)
         run: |
-          QT_QPA_PLATFORM=offscreen dist/app/ursoUMAP/ursoUMAP --selftest "$RUNNER_TEMP/selftest"
+          QT_QPA_PLATFORM=offscreen dist/app/ursoUMAP/ursoUMAP --selftest "$RUNNER_TEMP/selftest" || { tail -60 "$RUNNER_TEMP/selftest/selftest.log"; exit 1; }
+          tail -5 "$RUNNER_TEMP/selftest/selftest.log"
           ls -R "$RUNNER_TEMP/selftest" | grep -q pptx
       - uses: actions/upload-artifact@v4
         with:
