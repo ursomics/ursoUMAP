@@ -468,16 +468,85 @@ def do_pca(p, adata, prm, regress=None):
     return sug
 
 
+EMBEDDINGS = {"umap": "UMAP", "pacmap": "PaCMAP", "trimap": "TriMAP"}
+BASES = {"pca": "X_pca", "scvi": "X_scvi_basis"}
+
+
 def neighbors_umap(p, adata, rep="X_pca", n_pcs=None, prm=None, key_suffix=""):
+    """Neighbor graph on `rep`, then the 2-D picture chosen in step 5 (UMAP, PaCMAP or TriMAP) into obsm['X_umap'],
+    the slot every figure reads (axis labels follow the method)."""
     sc = _sc()
     prm = prm or p.params["reduce"]
     kw = dict(n_neighbors=prm["n_neighbors"], use_rep=rep, random_state=prm.get("seed", 0))
     if rep == "X_pca" and n_pcs:
         kw["n_pcs"] = int(n_pcs)
     sc.pp.neighbors(adata, **kw)
-    sc.tl.umap(adata, min_dist=prm["min_dist"], spread=prm["spread"], random_state=prm.get("seed", 0))
+    embed_2d(p, adata, rep, n_pcs, prm)
     if key_suffix:
         adata.obsm["X_umap" + key_suffix] = adata.obsm["X_umap"].copy()
+
+
+def embed_2d(p, adata, rep, n_pcs=None, prm=None):
+    """UMAP (from the neighbor graph), or PaCMAP / TriMAP (from the `rep` coordinates). Result in obsm['X_umap'];
+    PaCMAP / TriMAP are also kept as obsm['X_pacmap'] / ['X_trimap'] so Plot studio can name them."""
+    prm = prm or p.params["reduce"]
+    m = prm.get("embedding", "umap") or "umap"
+    seed = int(prm.get("seed", 0))
+    if m == "umap":
+        _sc().tl.umap(adata, min_dist=prm["min_dist"], spread=prm["spread"], random_state=seed)
+    else:
+        x = np.asarray(adata.obsm[rep], dtype=np.float32)
+        if rep == "X_pca" and n_pcs:
+            x = x[:, : int(n_pcs)]
+        if m == "pacmap":
+            import pacmap
+            xy = pacmap.PaCMAP(n_components=2, n_neighbors=10, MN_ratio=0.5, FP_ratio=2.0, apply_pca=False, random_state=seed).fit_transform(x, init="pca")
+        elif m == "trimap":
+            import trimap
+            np.random.seed(seed)
+            xy = trimap.TRIMAP(n_dims=2, apply_pca=False).fit_transform(x)
+        else:
+            raise ValueError(f"Unknown embedding '{m}'")
+        adata.obsm["X_umap"] = np.asarray(xy, dtype=np.float32)
+    for k in ("pacmap", "trimap"):
+        adata.obsm.pop(f"X_{k}", None)
+    if m != "umap":
+        adata.obsm[f"X_{m}"] = adata.obsm["X_umap"].copy()
+    urso(adata)["embedding"] = m
+
+
+def embedding_name(adata):
+    """'UMAP', 'PaCMAP' or 'TriMAP': the method behind obsm['X_umap']."""
+    try:
+        return EMBEDDINGS.get(adata.uns.get("urso", {}).get("embedding", "umap"), "UMAP")
+    except Exception:
+        return "UMAP"
+
+
+def _scvi_basis(p, adata, prm):
+    """Train scVI on the counts (optionally correcting the batch column you choose) and use its latent space as the basis."""
+    from .integrate import _scvi
+    if "counts" not in adata.layers:
+        raise RuntimeError("scVI needs the raw counts (layers['counts']); they are kept from step 1.")
+    bk = prm.get("basis_batch") or ""
+    if bk and bk not in adata.obs:
+        raise ValueError(f"Batch column '{bk}' not found.")
+    p.log("Basis: scVI latent space" + (f", correcting '{bk}'" if bk else " (no batch correction)"))
+    z, _ = _scvi(p, adata, prm, bk, latent=prm.get("basis_latent", 30), epochs=prm.get("basis_epochs", 0), save_as="scvi_basis")
+    adata.obsm["X_scvi_basis"] = z
+    return "X_scvi_basis"
+
+
+def _set_basis(p, adata, prm, npcs):
+    """Neighbors + 2-D picture on the basis chosen in step 5 (PCA or scVI). Returns the rep used."""
+    u = urso(adata)
+    rep = _scvi_basis(p, adata, prm) if prm.get("basis", "pca") == "scvi" else "X_pca"
+    if rep == "X_pca":
+        adata.obsm.pop("X_scvi_basis", None)
+    u["rep"] = rep; u["basis"] = rep
+    neighbors_umap(p, adata, rep, npcs if rep == "X_pca" else None, prm)
+    adata.obsm["X_umap_unintegrated"] = adata.obsm["X_umap"].copy()
+    return rep
 
 
 def run_reduce(p, adata, prm):
@@ -486,13 +555,17 @@ def run_reduce(p, adata, prm):
     sug = do_pca(p, adata, prm, regress=urso(adata).get("regress"))
     npcs = prm["n_pcs"] or sug
     npcs = min(npcs, adata.obsm["X_pca"].shape[1])
-    u = urso(adata); u["n_pcs"] = int(npcs); u["rep"] = "X_pca"
+    u = urso(adata); u["n_pcs"] = int(npcs)
     p.log(f"Suggested number of PCs: {sug}. Using {npcs}.")
-    neighbors_umap(p, adata, "X_pca", npcs, prm)
-    adata.obsm["X_umap_unintegrated"] = adata.obsm["X_umap"].copy()
+    rep = _set_basis(p, adata, prm, npcs)
     vr = adata.uns["pca"]["variance_ratio"]
     pd.DataFrame(dict(pc=np.arange(1, len(vr) + 1), variance_ratio=vr, cumulative=np.cumsum(vr))).to_csv(p.path("tables", "pca_variance.csv"), index=False)
-    return adata, dict(summary=f"{npcs} PCs (suggested {sug}) · {prm['n_neighbors']} neighbors", suggested_pcs=int(sug), n_pcs=int(npcs))
+    return adata, dict(summary=_reduce_summary(prm, npcs, sug, rep), suggested_pcs=int(sug), n_pcs=int(npcs), basis=rep, embedding=prm.get("embedding", "umap"))
+
+
+def _reduce_summary(prm, npcs, sug, rep, prefix=""):
+    b = "scVI basis" if rep == "X_scvi_basis" else f"{npcs} PCs (suggested {sug})"
+    return f"{prefix}{b} · {prm['n_neighbors']} neighbors · {EMBEDDINGS.get(prm.get('embedding', 'umap'), 'UMAP')}"
 
 
 def _reduce_seurat(p, adata, prm):
@@ -507,9 +580,15 @@ def _reduce_seurat(p, adata, prm):
     adata.obsm["X_pca"] = pcs.astype(np.float32); adata.obsm["X_umap"] = um.astype(np.float32); adata.obsm["X_umap_unintegrated"] = um.astype(np.float32)
     adata.uns["pca"] = dict(variance=sd ** 2, variance_ratio=vr)
     sug, npcs = [int(x) for x in (st / "dims.txt").read_text().split()]
-    u = urso(adata); u["suggested_pcs"] = sug; u["n_pcs"] = int(npcs); u["rep"] = "X_pca"
-    _sc().pp.neighbors(adata, n_neighbors=prm["n_neighbors"], use_rep="X_pca", n_pcs=int(npcs))
-    return adata, dict(summary=f"Seurat · {npcs} PCs · {prm['n_neighbors']} neighbors", suggested_pcs=int(sug), n_pcs=int(npcs))
+    u = urso(adata); u["suggested_pcs"] = sug; u["n_pcs"] = int(npcs); u["rep"] = "X_pca"; u["basis"] = "X_pca"; u["embedding"] = "umap"
+    adata.obsm.pop("X_scvi_basis", None); adata.obsm.pop("X_pacmap", None); adata.obsm.pop("X_trimap", None)
+    if prm.get("basis", "pca") != "pca" or prm.get("embedding", "umap") != "umap":
+        rep = _set_basis(p, adata, prm, int(npcs))   # Seurat's PCA, then scVI basis and / or PaCMAP / TriMAP in Python
+    else:
+        rep = "X_pca"
+        _sc().pp.neighbors(adata, n_neighbors=prm["n_neighbors"], use_rep="X_pca", n_pcs=int(npcs))
+    return adata, dict(summary=_reduce_summary(prm, npcs, sug, rep, "Seurat · "), suggested_pcs=int(sug), n_pcs=int(npcs), basis=rep,
+                       embedding=prm.get("embedding", "umap"))
 
 
 # ---------------------------------------------------------------------------------------------------- 6 cell cycle
@@ -541,7 +620,12 @@ def run_cellcycle(p, adata, prm):
         npcs = rp["n_pcs"] or u["suggested_pcs"]
         u["n_pcs"] = int(npcs)
         adata.obsm["X_umap_before_regress"] = adata.obsm.get("X_umap", adata.obsm["X_pca"][:, :2]).copy()
-        neighbors_umap(p, adata, "X_pca", npcs, rp)
+        rep = u.get("basis", "X_pca")
+        if rep != "X_pca" and rep in adata.obsm:
+            p.log("The basis is scVI, which is not changed by regression: only the PCA was re-run.")
+        else:
+            rep = "X_pca"
+        neighbors_umap(p, adata, rep, npcs if rep == "X_pca" else None, rp)
         adata.obsm["X_umap_unintegrated"] = adata.obsm["X_umap"].copy()
     ph = info.get("phase", {})
     s = ("scored" if ph else "not scored") + (f" · regressed {', '.join(reg)}" if reg else " · nothing regressed")

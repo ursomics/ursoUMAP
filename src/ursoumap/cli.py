@@ -46,7 +46,8 @@ def main(argv=None):
     d = sub.add_parser("demo", help="synthetic data → full run → figures → report"); d.add_argument("-o", "--outdir", default="ursoumap_demo")
     w = sub.add_parser("web", help="start the web UI"); w.add_argument("--host", default="127.0.0.1"); w.add_argument("--port", type=int, default=8766)
     w.add_argument("--no-browser", action="store_true")
-    sub.add_parser("desktop", help="start the desktop app (needs PySide6)")
+    dk = sub.add_parser("desktop", help="start the desktop app (needs PySide6); on macOS it opens through ursoUMAP.app (one Dock icon)")
+    dk.add_argument("--here", action="store_true", help="run in this process instead of through ursoUMAP.app")
     sub.add_parser("make-launcher", help="macOS: make ~/Applications/ursoUMAP.app (Dock and menu bar show ursoUMAP)")
     a = ap.parse_args(argv)
     from .project import Project, make_branch
@@ -116,6 +117,9 @@ def main(argv=None):
         from .web.server import serve
         serve(a.host, a.port, not a.no_browser)
     elif a.cmd == "desktop":
+        from .launcher import open_in_app
+        if not a.here and open_in_app():
+            return
         from .qt.app import main as qt_main
         qt_main()
     elif a.cmd == "make-launcher":

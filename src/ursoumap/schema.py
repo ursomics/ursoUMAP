@@ -100,18 +100,33 @@ STEPS = [
          ]),
     dict(key="reduce", n=5, title="PCA & UMAP", sub="Components, neighbors, embedding",
          intro="PCA compresses the variable genes into a few dozen components that hold most of the biological signal; clustering and UMAP "
-               "work on these. Look at the elbow plot: the curve flattens where extra components add mostly noise. ursoUMAP suggests a number "
+               "work on these (or, if you choose, on an scVI latent space instead). Look at the elbow plot: the curve flattens where extra components add mostly noise. ursoUMAP suggests a number "
                "(where adding a PC explains less than 0.1% more variance, or 90% of cumulative variance in the top 50) but you decide. "
                "UMAP is a 2-D picture of the neighbor graph, for looking at the data. Clusters that are near each other are similar, but "
-               "distances between far-apart clusters and cluster sizes in UMAP should not be read literally.",
+               "distances between far-apart clusters and cluster sizes in UMAP should not be read literally. PaCMAP and TriMAP are alternative "
+               "2-D pictures that keep the overall layout (which groups are far apart) better than UMAP.",
          fields=[
              F(key="scale", label="Scale genes (unit variance, clip at 10)", type="bool", default=True,
                help="Same as Seurat ScaleData. Done on the variable genes only, on a copy, so the data in X stays as it is."),
              F(key="n_pcs_compute", label="PCs to compute", type="int", default=50, min=10, max=200),
              F(key="n_pcs", label="PCs to use", type="int", default=0, min=0, max=200, help="0 = use the suggested number (shown after the first run)."),
+             F(key="basis", label="Basis for neighbors and the 2-D picture", type="choice", default="pca",
+               choices=ch(("pca", "PCA (default)"), ("scvi", "scVI latent space (deep learning on the counts)")),
+               help="PCA is the standard. scVI learns a latent space from the raw counts (slower; GPU or Apple Silicon helps) and can correct a "
+                    "batch column as it goes. PCA is still computed for the elbow plot and for integration in step 7."),
+             F(key="basis_batch", label="scVI batch column", type="obs", default="", when={"basis": ["scvi"]},
+               help="Empty = no batch correction in the scVI basis. Pick the sample or batch column to correct it here."),
+             F(key="basis_latent", label="scVI latent dimensions", type="int", default=30, min=5, max=100, when={"basis": ["scvi"]},
+               help="Size of the scVI latent space (30 is the usual choice)."),
+             F(key="basis_epochs", label="scVI max epochs", type="int", default=0, min=0, max=1000, when={"basis": ["scvi"]},
+               help="0 = scvi-tools picks (about 400 for 10,000 cells, fewer for more)."),
              F(key="n_neighbors", label="Neighbors", type="int", default=15, min=2, max=200, help="More neighbors = more global structure, smoother UMAP."),
-             F(key="min_dist", label="UMAP min_dist", type="float", default=0.3, min=0.0, max=1.0, step=0.05, help="Smaller = tighter clumps."),
-             F(key="spread", label="UMAP spread", type="float", default=1.0, min=0.1, max=5.0, step=0.1),
+             F(key="embedding", label="2-D picture", type="choice", default="umap",
+               choices=ch(("umap", "UMAP (default)"), ("pacmap", "PaCMAP (keeps global layout better)"), ("trimap", "TriMAP (global layout, triplets)")),
+               help="Every UMAP figure afterwards (clusters, markers, Plot studio) uses this picture; axes are labelled with the method. "
+                    "Clustering is the same either way: it uses the neighbor graph, not the picture."),
+             F(key="min_dist", label="UMAP min_dist", type="float", default=0.3, min=0.0, max=1.0, step=0.05, when={"embedding": ["umap"]}, help="Smaller = tighter clumps."),
+             F(key="spread", label="UMAP spread", type="float", default=1.0, min=0.1, max=5.0, step=0.1, when={"embedding": ["umap"]}),
              F(key="seed", label="Random seed", type="int", default=0, min=0, max=999999),
              F(key="engine", label="Engine", type="choice", default="scanpy", choices=ch(("scanpy", "Scanpy"), ("seurat", "Seurat (R): RunPCA, RunUMAP"))),
          ]),

@@ -24,6 +24,7 @@ LAUNCHER_C = r'''
 int main(int argc, char **argv) {
     setenv("PYTHONHOME", PREFIX, 1);
     setenv("PYTHONEXECUTABLE", PYEXE, 1);   /* sys.executable stays the real python, for subprocesses */
+    setenv("URSOUMAP_IN_APP", "1", 1);      /* `um desktop` inside the app runs here instead of opening the app again */
     int user_args = argc > 1 && strncmp(argv[1], "-psn", 4) != 0;
     if (user_args) return Py_BytesMain(argc, argv);
     char *args[] = {argv[0], "-m", "ursoumap.cli", "desktop", NULL};
@@ -59,6 +60,37 @@ def _icns(png: Path, out: Path):
         subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(out)], check=True)
 
 
+APP_VERSION_FILE = "launcher_version"
+APP_REV = "2"   # bump when the native launcher changes, so `um desktop` rebuilds an older app
+
+
+def mac_app_path() -> Path:
+    return Path.home() / "Applications" / "ursoUMAP.app"
+
+
+def open_in_app(args=()) -> bool:
+    """macOS: start the desktop app through ursoUMAP.app, so the Dock shows one icon named ursoUMAP (a plain
+    `python` process shows a second icon named python3.12). Builds or updates the app first. False = run here instead."""
+    if sys.platform != "darwin" or os.environ.get("URSOUMAP_IN_APP") or os.environ.get("URSOUMAP_NO_APP"):
+        return False
+    app = mac_app_path()
+    stamp = app / "Contents" / "Resources" / APP_VERSION_FILE
+    try:
+        if not app.exists() or not stamp.exists() or stamp.read_text().strip() != APP_REV or not _same_python(app):
+            print("Building ~/Applications/ursoUMAP.app (one time) …")
+            make_mac_app()
+        subprocess.run(["open", str(app), *(["--args", *args] if args else [])], check=True)
+        return True
+    except Exception as e:   # no compiler, sandbox, ...: fall back to running in this process
+        print(f"Could not start ursoUMAP.app ({e}); starting here instead.")
+        return False
+
+
+def _same_python(app: Path) -> bool:
+    f = app / "Contents" / "Resources" / "python_prefix"
+    return f.exists() and f.read_text().strip() == sys.prefix
+
+
 def make_mac_app(dest_dir: Path | None = None) -> Path:
     if sys.platform != "darwin":
         raise SystemExit("make-launcher builds a macOS app; on other systems start the app with `um desktop`.")
@@ -79,5 +111,6 @@ def make_mac_app(dest_dir: Path | None = None) -> Path:
         subprocess.run([cc, "-O2", str(src), "-o", str(macos / "ursoUMAP"), f"-I{sysconfig.get_paths()['include']}",
                         f"-L{libdir}", f"-lpython{ver}", f"-Wl,-rpath,{libdir}",
                         f'-DPREFIX="{prefix}"', f'-DPYEXE="{Path(prefix) / "bin" / "python"}"'], check=True)
+    (res / APP_VERSION_FILE).write_text(APP_REV); (res / "python_prefix").write_text(sys.prefix)
     subprocess.run(["touch", str(app)])   # Finder / Dock pick up the new icon
     return app

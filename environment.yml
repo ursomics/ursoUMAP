@@ -32,4 +32,6 @@ dependencies:
       - harmonypy            # pip: not on conda-forge
       - scanorama            # integration: Scanorama
       - bbknn                # integration: BBKNN
+      - pacmap               # 2-D picture: PaCMAP
+      - trimap               # 2-D picture: TriMAP (pip only)
       - -e .

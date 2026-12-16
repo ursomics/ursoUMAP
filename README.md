@@ -23,9 +23,9 @@ A desktop app, a web UI and a command line, laid out like [ursoDATA](https://git
 | **2 Quality control** | Scanpy or Seurat engine. Counts, genes, % mitochondrial / ribosomal / hemoglobin. Automatic thresholds (median ± n×MAD, per sample) or fixed numbers. Before/after violins and scatter, `qc_summary.csv`, per-cell reasons in `qc_all_cells.csv`. |
 | **3 Ambient RNA & doublets** | Scrublet (Python), scDblFinder, SoupX, decontX (R), CellBender output. Remove doublets or only flag them. |
 | **4 Normalize & HVG** | Total-count + log1p, Pearson residuals, scran pooling (R) or SCTransform v2 (Seurat). HVGs by seurat_v3, seurat, cell_ranger, Pearson residuals, deviance or scran modelGeneVar (R), per sample then combined, leave out MT / ribo / Hb / cell-cycle genes. |
-| **5 PCA & UMAP** | Elbow plot with a suggested number of PCs (where an extra PC adds < 0.1 % variance, capped at 90 % cumulative) and a plain-language note on what UMAP is (and isn't) for. Scanpy or Seurat engine. |
+| **5 PCA & UMAP** | Elbow plot with a suggested number of PCs (where an extra PC adds < 0.1 % variance, capped at 90 % cumulative) and a plain-language note on what UMAP is (and isn't) for. Scanpy or Seurat engine. **Basis:** PCA (default) or the scVI latent space (optionally batch-corrected). **2-D picture:** UMAP (default), PaCMAP or TriMAP; every later figure uses the one you pick. |
 | **6 Cell cycle** | S / G2M scores and phase (Tirosh genes, human or mouse); optional regression of scores, counts or % MT. |
-| **7 Integration** | Harmony, scVI, Harmony in R; the unintegrated PCA is kept as baseline. **scIB benchmark** (bio conservation + batch correction) picks the best integrated method, or you choose. |
+| **7 Integration** | Harmony (default), scVI (complex batches), scANVI (only with a label column you give), Scanorama, FastMNN, Seurat RPCA / CCA, BBKNN (graph only; partial scIB scores), Harmony in R; the unintegrated PCA is kept as baseline. **scIB benchmark** (bio conservation + batch correction) picks the best integrated method, or you choose. |
 | **8 Clustering** | Leiden (or Seurat Louvain) **resolution sweep** with silhouette, stability (ARI between neighbouring resolutions), tiny-cluster count and a clustree plot. A suggested resolution, which you can override. |
 | **9 Markers & cluster labels** | Wilcoxon / t-test / logistic regression. Exports `markers_<group>.csv` and `.tsv`, a top-N table and `annotation_template_<group>.csv` (cluster, n_cells, top_markers, empty `cell_type`). Type labels by hand, paste from Excel, or import a `cluster,cell_type` CSV/TSV (e.g. from **ursoTYPE**). ursoUMAP does not annotate by itself. |
 | **Every step 1–9** | Optional **Save after this step** checkbox with `.h5ad` or `.rds` (Seurat, via R): writes `<name>_latest.<ext>` in the output folder when the step finishes, overwriting the earlier copy. |
@@ -56,8 +56,8 @@ Missing tools can also be installed from the app (**Packages in this machine** l
 ## Use it
 
 ```bash
-um desktop    # desktop app (Qt)
-um make-launcher   # macOS: adds ursoUMAP.app to ~/Applications (named ursoUMAP in the Dock and menu bar)
+um desktop    # desktop app (Qt); on macOS it opens through ~/Applications/ursoUMAP.app (built the first time), so the Dock shows one ursoUMAP icon
+um make-launcher   # macOS: rebuild ursoUMAP.app by hand (um desktop --here runs without it)
 um web        # web UI at http://127.0.0.1:8766  (ursoDATA uses 8765, so both can run)
 um demo       # synthetic PBMC-like data → full run → figures → PPTX, in ~1 minute
 ```

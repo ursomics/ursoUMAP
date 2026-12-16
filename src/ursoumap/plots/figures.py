@@ -18,13 +18,18 @@ import scipy.sparse as sp
 from . import style as ST
 from .. import schema as S
 
-BASIS_LABEL = {"X_umap": "UMAP", "X_pca": "PC", "X_tsne": "tSNE", "X_harmony": "Harmony", "X_scVI": "scVI"}
+BASIS_LABEL = {"X_umap": "UMAP", "X_pca": "PC", "X_tsne": "tSNE", "X_harmony": "Harmony", "X_scVI": "scVI", "X_pacmap": "PaCMAP",
+               "X_trimap": "TriMAP", "X_scvi_basis": "scVI"}
 
 
 # ======================================================================================== helpers
-def _basis_label(b):
+def _basis_label(b, adata=None):
+    """Axis name. obsm['X_umap'] (and the per-method pictures) hold whatever 2-D method step 5 used: UMAP, PaCMAP or TriMAP."""
     if b.startswith("X_umap"):
-        return "UMAP"
+        if adata is None or b == "X_umap_bbknn":   # BBKNN has only a graph, so its picture is always a UMAP
+            return "UMAP"
+        from ..steps.core import embedding_name
+        return embedding_name(adata)
     return BASIS_LABEL.get(b, b.replace("X_", ""))
 
 
@@ -61,9 +66,9 @@ def _cats(adata, key, s):
     return sorted(pd.unique(s.astype(str)), key=_natkey)
 
 
-def _axes_style(ax, style, basis, dims=(0, 1)):
+def _axes_style(ax, style, basis, dims=(0, 1), adata=None):
     mode = style.get("axes", "arrows")
-    lab = _basis_label(basis)
+    lab = _basis_label(basis, adata)
     xl, yl = style.get("xlabel") or f"{lab}{dims[0] + 1}", style.get("ylabel") or f"{lab}{dims[1] + 1}"
     sx, sy = style.get("show_xlabel", True), style.get("show_ylabel", True)
     ax.set_aspect("auto")
@@ -197,10 +202,10 @@ def embedding(p, args, style, ax=None, fig=None, adata=None, basis=None, color=N
             if legend and style.get("legend", "right") != "none":
                 cb = fig.colorbar(sc_, ax=ax, fraction=0.04, pad=0.02, aspect=25); cb.outline.set_visible(False)
                 cb.ax.tick_params(labelsize=float(style.get("legend_size", 9)))
-    _axes_style(ax, style, basis, dims)
+    _axes_style(ax, style, basis, dims, adata)
     if total if total is not None else standalone:   # "N cells" only on single-panel figures
         _total(ax, adata.n_obs, style)
-    _title(ax, style, title if title is not None else (color or _basis_label(basis)))
+    _title(ax, style, title if title is not None else (color or _basis_label(basis, adata)))
     return fig
 
 
@@ -792,7 +797,7 @@ def _finish(fig, kind, style):
 def auto_title(p, kind, args):
     lab = S.PLOT[kind]["label"]
     if kind == "embedding":
-        return f"{_basis_label(args.get('basis') or 'X_umap')} · {args.get('color') or 'leiden'}"
+        return f"{_basis_label(args.get('basis') or 'X_umap', getattr(p, 'adata', None))} · {args.get('color') or 'leiden'}"
     if kind == "feature":
         return f"Feature plot · {', '.join(args.get('genes') or [])}"
     if kind in ("dotplot", "heatmap", "matrixplot", "violin", "marker_table", "composition"):

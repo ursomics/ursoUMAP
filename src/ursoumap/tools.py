@@ -13,6 +13,8 @@ TOOLS = {
     "scvi-tools": ("py", "scvi", "scVI: deep-learning integration. Used by Integration, method scVI. Slow (10–30+ min; faster on a GPU or Apple Silicon).", ["scvi-tools"]),
     "scanorama": ("py", "scanorama", "Scanorama: integration by matching similar cells across batches. Used by Integration, method Scanorama. A minute or two.", ["scanorama"]),
     "bbknn": ("py", "bbknn", "BBKNN: batch-balanced neighbor graph. Used by Integration, method BBKNN. Seconds.", ["bbknn"]),
+    "pacmap": ("py", "pacmap", "PaCMAP: 2-D picture that keeps the global layout. Used by PCA & UMAP, 2-D picture PaCMAP. Seconds to minutes.", ["pacmap"]),
+    "trimap": ("py", "trimap", "TriMAP: 2-D picture from triplets of cells. Used by PCA & UMAP, 2-D picture TriMAP. Seconds to minutes.", ["trimap"]),
     "scib-metrics": ("py", "scib_metrics", "scIB metrics: scores the integration methods. Used by Integration, Run scIB benchmark. Slow on large data.", ["scib-metrics"]),
     "python-pptx": ("py", "pptx", "python-pptx: writes the PowerPoint report. Used by Report & export.", ["python-pptx"]),
     "python-docx": ("py", "docx", "python-docx: writes the package report as Word (.docx). Used by Package report (the PDF version needs nothing extra).", ["python-docx"]),
@@ -129,6 +131,7 @@ def conda_exe() -> Optional[str]:
 UNAVAILABLE = {}
 SOURCE_BUILD = {"decontX"} if (sys.platform == "darwin" and platform.machine() == "arm64") else set()
 # Bioconductor packages with no conda build for Apple Silicon: installed with BiocManager inside R instead
+PIP_INSTALL = {"trimap": "trimap"}   # not on conda-forge: installed with pip into the same environment
 BIOC_INSTALL = {"batchelor": "batchelor"} if (sys.platform == "darwin" and platform.machine() == "arm64") else {}
 _CELDA_R = r"""
 options(repos = BiocManager::repositories())
@@ -177,8 +180,15 @@ def install(names: Sequence[str], log: Optional[Logger] = None):
         if bioc:
             drop = {q for n in bioc for q in TOOLS[n][3]}
             pkgs = [p for p in pkgs if p not in drop] + ["r-biocmanager"]
+        pip = [n for n in names if n in PIP_INSTALL]
+        if pip:
+            drop = {q for n in pip for q in TOOLS[n][3]}
+            pkgs = [p for p in pkgs if p not in drop]
         pkgs = list(dict.fromkeys(pkgs))
-        run([info["conda"], "install", "-y", "-p", info["prefix"], "-c", "conda-forge", "-c", "bioconda", *pkgs], log=log)
+        if pkgs:
+            run([info["conda"], "install", "-y", "-p", info["prefix"], "-c", "conda-forge", "-c", "bioconda", *pkgs], log=log)
+        if pip:
+            run([sys.executable, "-m", "pip", "install", *[PIP_INSTALL[n] for n in pip]], log=log)
         for n in build:
             log(f"Building {n} from source (no ready-made package for this Mac; takes a few minutes)")
             rs = find_rscript()

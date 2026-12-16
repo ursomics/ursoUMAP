@@ -42,4 +42,6 @@ dependencies:
       - harmonypy            # pip: not reliably on conda-forge
       - scanorama
       - bbknn
+      - pacmap
+      - trimap
       - -e .

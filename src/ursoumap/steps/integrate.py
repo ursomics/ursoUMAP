@@ -74,19 +74,22 @@ def run_integrate(p, adata, prm):
             RB.run("harmony", st, dict(batch=bk, dims=npcs), log=p.log)
             adata.obsm[key] = pd.read_csv(st / "emb_out_harmony.csv", index_col=0).reindex(adata.obs_names).values.astype(np.float32)
         made.append(key)
-    # one UMAP per embedding, for the before / after figure
+    # one 2-D picture per embedding (UMAP, PaCMAP or TriMAP, as chosen in step 5), for the before / after figure
     rp = p.params["reduce"]
+    reuse_base = "X_umap_unintegrated" in adata.obsm and u.get("basis", "X_pca") == "X_pca"   # the step 5 picture is the PCA one
     for key in made:
         tmp = adata.copy() if key != "X_pca" else adata
-        if key == "X_pca" and "X_umap_unintegrated" in adata.obsm:
+        if key == "X_pca" and reuse_base:
             continue
         if key in GRAPH_ONLY:
             _set_graph(tmp, graphs[key])
             _sc().tl.umap(tmp, min_dist=rp["min_dist"], spread=rp["spread"], random_state=rp.get("seed", 0))
+            if rp.get("embedding", "umap") != "umap":
+                p.log(f"{LABEL[key]} has only a graph, so its picture is a UMAP.")
         else:
             neighbors_umap(p, tmp, key, npcs if key == "X_pca" else None, rp)
         adata.obsm[f"X_umap_{key[2:]}"] = tmp.obsm["X_umap"].copy()
-    if "X_umap_unintegrated" in adata.obsm:
+    if reuse_base:
         adata.obsm["X_umap_pca"] = adata.obsm["X_umap_unintegrated"].copy()
     info = dict(batch_key=bk, embeddings=made)
     table = None
@@ -119,26 +122,27 @@ def run_integrate(p, adata, prm):
     return adata, info
 
 
-def _scvi(p, adata, prm, bk, lab=""):
-    """Train scVI; returns (latent, model). `lab` is only carried along for a following scANVI."""
+def _scvi(p, adata, prm, bk, lab="", latent=None, epochs=None, save_as="scvi"):
+    """Train scVI; returns (latent, model). `bk` may be empty (no batch correction). `lab` is only carried along for a following scANVI."""
     import scvi
     import anndata as ad
     hv = adata.var["highly_variable"].values if "highly_variable" in adata.var else np.ones(adata.n_vars, bool)
-    obs = adata.obs[[bk]].copy()
+    obs = adata.obs[[bk]].copy() if bk else pd.DataFrame(index=adata.obs_names)
     if lab:
         obs["_scanvi_labels"] = _labels_for_scanvi(adata.obs[lab])
     tmp = ad.AnnData(X=adata.layers["counts"][:, hv].copy(), obs=obs)
     tmp.layers["counts"] = tmp.X.copy()
     scvi.settings.seed = 0
-    scvi.model.SCVI.setup_anndata(tmp, layer="counts", batch_key=bk)
-    model = scvi.model.SCVI(tmp, n_latent=prm.get("scvi_latent", 30), n_layers=2, gene_likelihood="nb")
+    scvi.model.SCVI.setup_anndata(tmp, layer="counts", batch_key=bk or None)
+    model = scvi.model.SCVI(tmp, n_latent=int(latent or prm.get("scvi_latent", 30)), n_layers=2, gene_likelihood="nb")
     kw = {}
-    if prm.get("scvi_epochs"):
-        kw["max_epochs"] = int(prm["scvi_epochs"])
+    ep = prm.get("scvi_epochs") if epochs is None else epochs
+    if ep:
+        kw["max_epochs"] = int(ep)
     p.log(f"Training scVI on {tmp.n_obs:,} cells × {tmp.n_vars:,} HVGs (this can take a while on CPU)")
     model.train(early_stopping=True, enable_progress_bar=False, **kw)
     try:
-        model.save(str(p.path("models", "scvi")), overwrite=True)
+        model.save(str(p.path("models", save_as)), overwrite=True)
     except Exception:
         pass
     return model.get_latent_representation().astype(np.float32), model

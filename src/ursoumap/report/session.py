@@ -32,7 +32,10 @@ PY_PACKAGES = [
     ("scikit-misc", ["scikit-misc"], "skmisc", "seurat_v3 highly variable genes (loess)"),
     ("scikit-image", ["scikit-image"], "skimage", "Image helpers for figures"),
     ("harmonypy", ["harmonypy"], "harmonypy", "Integration: Harmony (Python)"),
-    ("scvi-tools", ["scvi-tools"], "scvi", "Integration: scVI and scANVI"),
+    ("scvi-tools", ["scvi-tools"], "scvi", "scVI and scANVI (integration) and the scVI basis (PCA & UMAP)"),
+    ("pacmap", ["pacmap"], "pacmap", "2-D picture: PaCMAP"),
+    ("trimap", ["trimap"], "trimap", "2-D picture: TriMAP"),
+    ("annoy", ["annoy"], "annoy", "Nearest neighbors for PaCMAP / TriMAP"),
     ("scanorama", ["scanorama"], "scanorama", "Integration: Scanorama"),
     ("bbknn", ["bbknn"], "bbknn", "Integration: BBKNN (batch-balanced neighbor graph)"),
     ("torch", ["torch"], "torch", "Deep learning backend of scVI"),
@@ -237,11 +240,20 @@ def method_text(key, prm, info, p):
                 + (" per sample and combined" if g("batch_aware") else "") + ".")
     if key == "reduce":
         n = info.get("n_pcs") or g("n_pcs")
+        emb = g("embedding") or "umap"
+        scvi = g("basis") == "scvi"
+        two_d = {"umap": f"UMAP (scanpy.tl.umap / umap-learn, min_dist {g('min_dist'):g}, spread {g('spread'):g}, seed {g('seed')})",
+                 "pacmap": f"PaCMAP (pacmap, 10 neighbors, MN ratio 0.5, FP ratio 2, seed {g('seed')})",
+                 "trimap": f"TriMAP (trimap, 12 inliers, 4 outliers, 3 random triplets, seed {g('seed')})"}[emb]
+        basis = (f" The basis for neighbors and the 2-D picture was the scVI latent space (scvi-tools, {g('basis_latent')} dimensions, raw counts of the "
+                 f"variable genes" + (f", batch '{g('basis_batch')}' corrected" if g("basis_batch") else ", no batch correction") + ") instead of the PCA.") if scvi else ""
         if g("engine") == "seurat":
-            return f"PCA and UMAP with Seurat (R): ScaleData, RunPCA ({g('n_pcs_compute')} PCs), RunUMAP on {n} PCs; neighbors {g('n_neighbors')}."
+            s = f"PCA with Seurat (R): ScaleData, RunPCA ({g('n_pcs_compute')} PCs), {n} PCs used; neighbors {g('n_neighbors')}."
+            s += f" 2-D picture: {two_d}." if (emb != "umap" or scvi) else " 2-D picture: RunUMAP."
+            return s + basis
         return ((f"Variable genes were scaled to unit variance (clipped at 10). " if g("scale") else "")
                 + f"PCA (scanpy.pp.pca, {g('n_pcs_compute')} PCs computed, {n} used), neighbor graph (scanpy.pp.neighbors, {g('n_neighbors')} neighbors) "
-                  f"and UMAP (scanpy.tl.umap / umap-learn, min_dist {g('min_dist'):g}, spread {g('spread'):g}, seed {g('seed')}).")
+                  f"and the 2-D picture with {two_d}." + basis)
     if key == "cellcycle":
         s = "S and G2/M scores with scanpy.tl.score_genes_cell_cycle (Tirosh et al. 2016 gene lists)." if g("score") else "No cell-cycle scoring."
         reg = g("regress") or []
@@ -340,7 +352,12 @@ def used_packages(p):
         if n["method"] in ("log1p", "scran") and n["hvg_flavor"] == "seurat_v3":
             py.add("scikit-misc")
     if "reduce" in done:
-        py |= {"umap-learn", "pynndescent", "numba"}
+        emb = prm["reduce"].get("embedding", "umap")
+        py |= {"umap-learn", "pynndescent", "numba"}   # the neighbor graph uses umap-learn even when the picture is PaCMAP / TriMAP
+        if emb != "umap":
+            py |= {emb, "annoy"}
+        if prm["reduce"].get("basis") == "scvi":
+            py |= {"scvi-tools", "torch"}
         if prm["reduce"]["engine"] == "seurat":
             r.add("Seurat")
         else:
