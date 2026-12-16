@@ -481,6 +481,9 @@ def integration(p, args, style):
     return fig
 
 
+SCIB_BIO = ("Isolated labels", "KMeans NMI", "KMeans ARI", "Silhouette label", "cLISI", "Leiden NMI", "Leiden ARI")   # scib-metrics bio conservation
+
+
 def scib(p, args, style):
     f = p.outdir / "tables" / "scib_benchmark.csv"
     if not f.exists():
@@ -490,10 +493,12 @@ def scib(p, args, style):
     df = pd.read_csv(f, index_col=0)
     agg = [c for c in ("Batch correction", "Bio conservation", "Total") if c in df]
     met = [c for c in df.columns if c not in agg]
+    bio = [c for c in met if c in SCIB_BIO]; met = bio + [c for c in met if c not in SCIB_BIO]   # bio metrics first, then batch
+    key = style.get("legend", "right") != "none"   # colour key, group labels and a short caption (on unless the legend is off)
     part = df.index.isin(list(GRAPH_ONLY))   # graph-only methods (BBKNN): partial scores, listed last
     df = pd.concat([df[~part].sort_values("Total", ascending=False), df[part]])
     cols = met + agg
-    fig, axs = ST.new_fig(style, w=max(style["width"], 0.75 * len(cols) + 2.2), h=max(style["height"] * 0.6, 0.5 * len(df) + 1.4)); ax = axs[0, 0]
+    fig, axs = ST.new_fig(style, w=max(style["width"], 0.75 * len(cols) + 2.2), h=max(style["height"] * 0.6, 0.5 * len(df) + 1.4 + (1.1 if key else 0))); ax = axs[0, 0]
     ax.set_xlim(-0.5, len(cols) - 0.5); ax.set_ylim(len(df) - 0.5, -0.9)
     cm = plt.get_cmap("YlGnBu")
     for j, c in enumerate(cols):
@@ -513,8 +518,31 @@ def scib(p, args, style):
     ax.set_yticks(range(len(df))); ax.set_yticklabels([LABEL.get(i, i) + (" · partial" if i in GRAPH_ONLY else "") for i in df.index])
     ax.set_xticks([]); [s_.set_visible(False) for s_ in ax.spines.values()]
     ax.axvline(len(met) - 0.5, color="#999", lw=0.6)
+    pad = 60
+    if key:
+        nb = len(bio)
+        from matplotlib.transforms import offset_copy
+        tr = offset_copy(ax.get_xaxis_transform(), fig=fig, y=72, units="points")   # a fixed distance above the column names
+        for a0, a1, name, col in ((0, nb, "Bio conservation", "#2c7fb8"), (nb, len(met), "Batch correction", "#41b6c4"), (len(met), len(cols), "Summary", "#555555")):
+            if a1 > a0:
+                ax.plot([a0 - 0.4, a1 - 0.6], [1, 1], transform=tr, color=col, lw=2, clip_on=False, solid_capstyle="butt")
+                ax.text((a0 + a1 - 1) / 2, 1, name, transform=offset_copy(tr, fig=fig, y=3, units="points"), ha="center", va="bottom",
+                        fontsize=8.5, color=col, weight="bold")
+        pad = 98
+        cap = (f"Rows ranked by Total (best first). Bio conservation: keeps cell types apart ({nb} metrics). Batch correction: mixes samples "
+               f"({len(met) - nb} metrics). Total = 0.6 × Bio + 0.4 × Batch. Circles: single metrics; bars: summary scores (length = score, 0–1). "
+               "Colours compare methods within each column: darker = better there.")
+        fig.text(0.02, 0.05 / fig.get_figheight(), cap, ha="left", va="bottom", fontsize=7.5, color="#444", wrap=True)
+        H = fig.get_figheight(); b = min(0.3, 1.05 / H)
+        fig.subplots_adjust(bottom=b)
+        cax = fig.add_axes([0.70, 0.55 / H, 0.2, 0.15 / H])
+        cax.imshow(np.linspace(0.15, 0.95, 256)[None, :], aspect="auto", cmap=cm, vmin=0, vmax=1)
+        cax.set_xticks([0, 255]); cax.set_xticklabels(["worse", "better"], fontsize=7); cax.set_yticks([])
+        cax.set_title("within each column", fontsize=7, pad=2)
+        for s_ in cax.spines.values():
+            s_.set_visible(False)
     if style.get("show_title", True):
-        ax.set_title(style.get("title") or "scIB integration benchmark", pad=60)
+        ax.set_title(style.get("title") or "scIB integration benchmark", pad=pad)
     return fig
 
 
