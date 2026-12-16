@@ -477,7 +477,7 @@ def figures_docx(p, fig_ids=None, name="Figures", write=True):
     if importlib.util.find_spec("docx") is None:
         raise RuntimeError("python-docx is not installed.")
     from docx import Document
-    from docx.enum.text import WD_BREAK
+    from docx.enum.text import WD_BREAK, WD_ALIGN_PARAGRAPH
     from docx.shared import Inches, Pt
     figs = _picked(p, fig_ids)
     doc = Document()
@@ -490,7 +490,8 @@ def figures_docx(p, fig_ids=None, name="Figures", write=True):
         im = Image.open(f["files"]["png"]); w = width
         if w * im.height / im.width > tall:
             w = int(tall * im.width / im.height)
-        doc.add_picture(f["files"]["png"], width=w)
+        doc.add_picture(f["files"]["png"], width=min(w, width))
+        doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER   # the figure centred on the page; legend and text stay left-aligned
         para = doc.add_paragraph(); para.paragraph_format.space_before = Pt(8)
         t = f.get("title", ""); r = para.add_run(t if t.endswith(".") else t + "."); r.bold = True
         if f.get("caption"):

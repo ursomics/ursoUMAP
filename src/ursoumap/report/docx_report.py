@@ -18,6 +18,7 @@ def build(p, figure_ids, options=None, out=None, log=None):
         raise RuntimeError("python-docx is not installed. Install it from the 'Packages in this machine' list.")
     from docx import Document
     from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.shared import Inches, Pt, RGBColor
@@ -101,6 +102,7 @@ def build(p, figure_ids, options=None, out=None, log=None):
             title = f"Figure {n}. {title}" if not title.lower().startswith("figure") else title
         doc.add_heading(title, 2)
         doc.add_picture(png, width=width)
+        doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
         if o["captions"] and f.get("caption"):
             para = doc.add_paragraph(); r = para.add_run(f["caption"]); r.font.size = Pt(9)
             if f.get("kind") == "composite":   # a figure legend, then its Summary / Key findings / Results as in a manuscript
