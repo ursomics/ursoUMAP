@@ -646,15 +646,57 @@ Lists every table in `tables/`. **Click a file name** to preview its first 200 r
 
 ![Subset and recluster](images/manual-subset.png)
 
-To look more closely at one population (for example all T cells):
+### 16.1 Making a subset
 
-1. Give the subset a **name** (required, for example `T_cells`).
-2. Choose **which cells**: tick groups of a column (clusters or cell types), or write a rule such as `cell_type == 'T cells' and pct_counts_mt < 10`, or (web) lasso cells on the UMAP.
-3. Click **Make subset**.
+To look more closely at one population (for example all T cells), use the **New subset** card:
 
-The subset becomes a **branch**: its own project in `branches/<name>/`, re-run from normalization to markers on those cells only, with its own figures and report. Variable genes, PCs and clusters are recalculated, so the clusters are finer. Switch between the main project and branches at the top of the sidebar.
+1. Give the subset a **Subset name** (required, for example `T_cells`).
+2. Choose **which cells**: under *Pick groups from*, choose a column (clusters or cell types) and tick its groups, or type a rule such as `cell_type == 'T cells' and pct_counts_mt < 10` (a rule is used instead of the ticked groups). In the web UI you can also lasso cells on the UMAP.
+3. Leave **Recluster now** ticked to run normalize, variable genes, PCA & UMAP, integration, clustering and markers on those cells in one click, with the main project's settings. Untick it to change the subset's settings first and run the steps yourself.
+4. Click **Create and recluster** (or **Create subset** when Recluster now is off).
 
-**Copy labels back:** labels you give in a branch can be written into a new column of the main project (for example `cell_type_fine`).
+The subset becomes a **branch**: its own project in `branches/<name>/` inside the main project, with its own checkpoints, figures, tables and report. Variable genes, PCs and clusters are recalculated on those cells only, so the clusters are finer.
+
+**Switching:** the top card lists *main project (all cells)* and every subset. Click a name to switch to it; the subset you are in is highlighted, and the card title says *You are in subset &lt;name&gt;*. Every step page, Plot studio and Report & export then work on that subset.
+
+### 16.2 Save this subset as a new object
+
+![Inside a subset: Save this subset as, and Write back to main project](images/manual-subset-branch.png)
+
+When you are in a subset, the top card has **Save this subset as**. It writes the subset's cells, with everything calculated for them, to a **new standalone file** that you can open in any other tool or send to a collaborator:
+
+1. Type a **file name** (it starts as the subset's name; spaces and odd characters become `_`).
+2. Choose the format: **.h5ad (Scanpy)** or **.rds (Seurat)**.
+3. Click **Save file**.
+
+| Item | Details |
+|---|---|
+| What is saved | Only the subset's cells, with their QC metrics, doublet scores, cell-cycle phases, embeddings (PCA, integration, UMAP), clusters, labels and marker results. Raw counts stay in `layers['counts']`. |
+| Where | The subset's folder: `<main project>/branches/<subset>/<file name>.h5ad` (or `.rds`). The status bar shows the full path when it is done. |
+| `.rds` | A Seurat object made through R, so it needs R with Seurat installed (see section 2.5). `.h5ad` needs nothing extra. |
+| Saving again | Using the same name overwrites that file; use a new name to keep both. |
+
+This is different from **Save after this step** (section 6.3), which always writes `<name>_latest` after a step, and from **Export** (section 15.7), which writes `<name>_final` for the project you are in. *Save this subset as* lets you choose the name and save at any time.
+
+From Python (this works for the main project too):
+
+```python
+from ursoumap.project import Project
+b = Project.load("results/branches/T_cells")
+b.save_as("T_cells_subset", "h5ad")      # or "rds"
+```
+
+### 16.3 Write labels back to the main project
+
+Labels you give in a subset (for example finer T-cell types) can be copied into the main project:
+
+1. In the subset, choose the **Labels** column to copy (for example `cell_type`, or the subset's `leiden`).
+2. Type the name of a **new column in the main project**, for example `cell_type_fine` (the greyed text is an example).
+3. Click **Write back to main project**.
+
+The new column keeps the main project's label for every cell and, for the subset's cells, adds the subset label after it: for example `T cells: CD8 effector`. Empty = `<column>_sub`. The main project's other columns are not changed.
+
+### 16.4 From the command line
 
 ```bash
 um subset results --name T_cells --groupby cell_type --groups "CD4 T,CD8 T" --run
