@@ -125,15 +125,26 @@ STEPS = [
                choices=ch(("cc", "S and G2M scores"), ("cc_diff", "S − G2M difference (keeps cycling vs not cycling)"),
                           ("total_counts", "Total counts"), ("pct_counts_mt", "% mitochondrial"))),
          ]),
-    dict(key="integrate", n=7, title="Integration", sub="Harmony, scVI, scIB benchmark",
+    dict(key="integrate", n=7, title="Integration", sub="Harmony, scVI, Scanorama, FastMNN, Seurat, BBKNN, scIB",
          intro="If samples were processed in batches, the same cell type can land in different places for each batch. Integration removes "
-               "these batch effects. Unintegrated PCA is always kept as the baseline. The scIB benchmark scores each result for batch removal "
-               "and for keeping biology, and recommends the best overall.",
+               "these batch effects. Unintegrated PCA is always kept as the baseline. Harmony is a good first choice; scVI suits complex batches "
+               "(many samples, different labs or chemistries). You can tick several methods and compare them: the scIB benchmark scores each result "
+               "for batch removal and for keeping biology, and recommends the best overall.",
          fields=[
              F(key="batch_key", label="Batch column", type="obs", default="", help="Usually sample, donor or sequencing run. Empty = the sample column."),
              F(key="methods", label="Methods", type="choice_multi", default=["harmony"],
-               choices=ch(("harmony", "Harmony (fast, CPU)"), ("scvi", "scVI (deep learning; GPU or Apple Silicon recommended)"),
-                          ("harmony_r", "Harmony in Seurat (R)"))),
+               choices=ch(("harmony", "Harmony (default: fast, CPU)"), ("scvi", "scVI (complex batches; deep learning, GPU or Apple Silicon recommended)"),
+                          ("scanvi", "scANVI (scVI plus your cell labels; only with a label column)"), ("scanorama", "Scanorama (Python)"),
+                          ("fastmnn", "FastMNN (R, batchelor)"), ("seurat_rpca", "Seurat RPCA (R; fast, for large data)"),
+                          ("seurat_cca", "Seurat CCA (R; strong correction, slower)"), ("bbknn", "BBKNN (corrects the neighbor graph only; very fast)"),
+                          ("harmony_r", "Harmony in Seurat (R)")),
+               help="BBKNN changes only the neighbor graph (no new embedding), so its scIB scores are partial (graph metrics only). "
+                    "scANVI runs only when you choose a label column below."),
+             F(key="scanvi_labels", label="Cell labels for scANVI", type="obs", default="", when={"methods": ["scanvi"]},
+               help="A column of cell labels you made or imported (e.g. from ursoTYPE or an earlier annotation). Empty, 'Unknown' or NaN cells count as "
+                    "unlabelled. Leave empty and scANVI is skipped: ursoUMAP never makes labels itself."),
+             F(key="scanvi_epochs", label="scANVI epochs", type="int", default=20, min=1, max=500, when={"methods": ["scanvi"]},
+               help="Extra training rounds for scANVI on top of the scVI model. 20 is usually enough."),
              F(key="scvi_latent", label="scVI latent dimensions", type="int", default=30, min=5, max=100, when={"methods": ["scvi"]}),
              F(key="scvi_epochs", label="scVI max epochs", type="int", default=0, min=0, max=1000, when={"methods": ["scvi"]},
                help="0 = scvi-tools picks (about 400 for 10,000 cells, fewer for more)."),
@@ -141,7 +152,10 @@ STEPS = [
              F(key="label_key", label="Cell labels for the benchmark", type="obs", default="",
                help="A cell-type column. Empty = a quick Leiden clustering of the unintegrated data is used as labels."),
              F(key="use", label="Use for clustering", type="choice", default="best",
-               choices=ch(("best", "Best scIB total score (integrated methods)"), ("X_pca", "Unintegrated PCA"), ("X_harmony", "Harmony"), ("X_scVI", "scVI"))),
+               choices=ch(("best", "Best scIB total score (integrated methods)"), ("X_pca", "Unintegrated PCA"), ("X_harmony", "Harmony"), ("X_scVI", "scVI"),
+                          ("X_scANVI", "scANVI"), ("X_scanorama", "Scanorama"), ("X_fastmnn", "FastMNN"), ("X_seurat_rpca", "Seurat RPCA"),
+                          ("X_seurat_cca", "Seurat CCA"), ("X_bbknn", "BBKNN graph"), ("X_harmony_seurat", "Harmony in Seurat")),
+               help="Best never picks BBKNN on its own (its score is partial); choose it here to cluster on the BBKNN graph."),
          ]),
     dict(key="cluster", n=8, title="Clustering", sub="Leiden, resolution sweep",
          intro="Leiden finds groups of cells that are well connected in the neighbor graph. The resolution sets how many groups you get. "

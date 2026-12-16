@@ -30,4 +30,6 @@ dependencies:
       - scib-metrics>=0.5
       - adjustText           # label placement on UMAPs
       - harmonypy            # pip: not on conda-forge
+      - scanorama            # integration: Scanorama
+      - bbknn                # integration: BBKNN
       - -e .

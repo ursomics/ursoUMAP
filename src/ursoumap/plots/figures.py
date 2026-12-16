@@ -453,19 +453,23 @@ def cellcycle(p, args, style):
 def integration(p, args, style):
     a = p.adata
     from ..steps.integrate import LABEL
-    keys = [k for k in ("X_umap_pca", "X_umap_harmony", "X_umap_scVI", "X_umap_harmony_seurat") if k in a.obsm]
+    keys = [k for k in ("X_umap_pca", "X_umap_harmony", "X_umap_scVI", "X_umap_scANVI", "X_umap_scanorama", "X_umap_fastmnn", "X_umap_seurat_rpca",
+                         "X_umap_seurat_cca", "X_umap_bbknn", "X_umap_harmony_seurat") if k in a.obsm]
     if len(keys) < 2:
         raise RuntimeError("Run integration (step 7) first.")
     color = args.get("color") or a.uns.get("urso", {}).get("batch_key") or p.params["data"].get("sample_key")
     colors2 = [color] + ([args["color2"]] if args.get("color2") else [])
     nr = len(colors2)
-    fig, axs = ST.new_fig(style, w=style["width"] * len(keys) * 0.75, h=style["height"] * nr * 0.75, nrows=nr, ncols=len(keys))
+    nc = min(len(keys), 5); per = math.ceil(len(keys) / nc)   # at most 5 panels per row; each color gets its own block of rows
+    fig, axs = ST.new_fig(style, w=style["width"] * nc * 0.75, h=style["height"] * nr * per * 0.75, nrows=nr * per, ncols=nc)
     for i, col in enumerate(colors2):
         for j, k in enumerate(keys):
             emb = "X_" + k[len("X_umap_"):]
             lg = style.get("legend", "right"); lg = lg if j == len(keys) - 1 else ("on data" if lg in ("on data", "both") else "none")
-            embedding(p, dict(basis=k), dict(style, legend=lg), ax=axs[i, j], fig=fig, color=col,
+            embedding(p, dict(basis=k), dict(style, legend=lg), ax=axs[i * per + j // nc, j % nc], fig=fig, color=col,
                       title=f"{LABEL.get(emb, emb)}" + (f" · {col}" if nr > 1 else ""))
+        for j in range(len(keys), per * nc):
+            axs[i * per + j // nc, j % nc].set_axis_off()
     fig.tight_layout()
     return fig
 
@@ -475,10 +479,12 @@ def scib(p, args, style):
     if not f.exists():
         raise RuntimeError("Run integration with the scIB benchmark on (step 7) first.")
     from ..steps.integrate import LABEL
+    from ..steps.integrate import GRAPH_ONLY
     df = pd.read_csv(f, index_col=0)
     agg = [c for c in ("Batch correction", "Bio conservation", "Total") if c in df]
     met = [c for c in df.columns if c not in agg]
-    df = df.sort_values("Total", ascending=False)
+    part = df.index.isin(list(GRAPH_ONLY))   # graph-only methods (BBKNN): partial scores, listed last
+    df = pd.concat([df[~part].sort_values("Total", ascending=False), df[part]])
     cols = met + agg
     fig, axs = ST.new_fig(style, w=max(style["width"], 0.75 * len(cols) + 2.2), h=max(style["height"] * 0.6, 0.5 * len(df) + 1.4)); ax = axs[0, 0]
     ax.set_xlim(-0.5, len(cols) - 0.5); ax.set_ylim(len(df) - 0.5, -0.9)
@@ -487,6 +493,8 @@ def scib(p, args, style):
         v = df[c].astype(float).values
         lo, hi = np.nanmin(v), np.nanmax(v)
         for i, x in enumerate(v):
+            if not np.isfinite(x):
+                ax.text(j, i, "–", ha="center", va="center", fontsize=9, color="#999"); continue
             z = 0.5 if hi == lo else (x - lo) / (hi - lo)
             if c in agg:
                 ax.barh(i, 0.9 * x, left=j - 0.45, height=0.55, color=cm(0.35 + 0.6 * z))
@@ -495,7 +503,7 @@ def scib(p, args, style):
                 ax.scatter(j, i, s=520, color=cm(0.15 + 0.8 * z), edgecolors="none")
                 ax.text(j, i, f"{x:.2f}", ha="center", va="center", fontsize=7, color="white" if z > 0.55 else "black")
         ax.text(j, -0.75, c, rotation=40, ha="left", va="bottom", fontsize=8)
-    ax.set_yticks(range(len(df))); ax.set_yticklabels([LABEL.get(i, i) for i in df.index])
+    ax.set_yticks(range(len(df))); ax.set_yticklabels([LABEL.get(i, i) + (" · partial" if i in GRAPH_ONLY else "") for i in df.index])
     ax.set_xticks([]); [s_.set_visible(False) for s_ in ax.spines.values()]
     ax.axvline(len(met) - 0.5, color="#999", lw=0.6)
     if style.get("show_title", True):

@@ -185,6 +185,38 @@ if (task == "read_rds") {
   write.csv(h, f("emb_out_harmony.csv"))
   msg("Harmony (Seurat) on %s", args$batch)
 
+} else if (task == "fastmnn") {
+  # batchelor::fastMNN on log-normalized counts (multiBatchNorm), variable genes from ursoUMAP
+  need("batchelor", "BiocManager::install('batchelor')"); need("SingleCellExperiment", "BiocManager::install('SingleCellExperiment')")
+  m <- as(readMM(f("counts.mtx")), "CsparseMatrix"); cells <- readLines(f("cells.tsv")); rownames(m) <- genes; colnames(m) <- cells
+  meta <- read.csv(f("meta.csv"), row.names = 1, check.names = FALSE)[cells, , drop = FALSE]
+  b <- as.character(meta[[args$batch]])
+  sce <- SingleCellExperiment::SingleCellExperiment(list(counts = m))
+  sce <- batchelor::multiBatchNorm(sce, batch = b)
+  hv <- if (file.exists(f("hvg.tsv"))) intersect(readLines(f("hvg.tsv")), rownames(sce)) else NULL
+  set.seed(0)
+  out <- batchelor::fastMNN(sce, batch = b, subset.row = hv, d = args$dims)
+  x <- SingleCellExperiment::reducedDim(out, "corrected"); rownames(x) <- cells
+  colnames(x) <- paste0("mnn_", seq_len(ncol(x)))
+  write.csv(x, f("emb_out_fastmnn.csv"))
+  msg("FastMNN (batchelor) on %s: %d batches, %d dims", args$batch, length(unique(b)), ncol(x))
+
+} else if (task == "seurat_integrate") {
+  # Seurat v5 IntegrateLayers with RPCA or CCA anchors: split by batch, normalize, scale the variable genes, PCA, integrate
+  o <- load_obj()
+  o[["RNA"]] <- split(o[["RNA"]], f = as.character(o@meta.data[[args$batch]]))
+  o <- NormalizeData(o, verbose = FALSE)
+  if (length(VariableFeatures(o)) == 0) o <- FindVariableFeatures(o, nfeatures = 2000, verbose = FALSE)
+  o <- ScaleData(o, features = VariableFeatures(o), verbose = FALSE)
+  o <- RunPCA(o, features = VariableFeatures(o), npcs = args$dims, reduction.name = "pca_r", verbose = FALSE)
+  nb <- min(table(o@meta.data[[args$batch]]))
+  kw <- max(5, min(100, floor(nb / 2)))
+  meth <- if (args$method == "cca") CCAIntegration else RPCAIntegration
+  o <- IntegrateLayers(object = o, method = meth, orig.reduction = "pca_r", new.reduction = "integrated", dims = 1:args$dims,
+                       k.weight = kw, verbose = FALSE)
+  write_emb(o, "integrated", paste0("seurat_", args$method))
+  msg("Seurat %s integration on %s (%d dims, k.weight %d)", toupper(args$method), args$batch, args$dims, kw)
+
 } else if (task == "clusters") {
   o <- load_obj()
   red <- tolower(sub("^X_", "", args$rep))

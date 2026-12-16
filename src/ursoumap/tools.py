@@ -11,6 +11,8 @@ TOOLS = {
     "scanpy": ("py", "scanpy", "Scanpy: the core analysis engine. Needed for every step.", ["scanpy"]),
     "harmonypy": ("py", "harmonypy", "Harmony (Python): removes sample differences. Used by Integration, method Harmony. Fast (about a minute).", ["harmonypy"]),
     "scvi-tools": ("py", "scvi", "scVI: deep-learning integration. Used by Integration, method scVI. Slow (10–30+ min; faster on a GPU or Apple Silicon).", ["scvi-tools"]),
+    "scanorama": ("py", "scanorama", "Scanorama: integration by matching similar cells across batches. Used by Integration, method Scanorama. A minute or two.", ["scanorama"]),
+    "bbknn": ("py", "bbknn", "BBKNN: batch-balanced neighbor graph. Used by Integration, method BBKNN. Seconds.", ["bbknn"]),
     "scib-metrics": ("py", "scib_metrics", "scIB metrics: scores the integration methods. Used by Integration, Run scIB benchmark. Slow on large data.", ["scib-metrics"]),
     "python-pptx": ("py", "pptx", "python-pptx: writes the PowerPoint report. Used by Report & export.", ["python-pptx"]),
     "python-docx": ("py", "docx", "python-docx: writes the package report as Word (.docx). Used by Package report (the PDF version needs nothing extra).", ["python-docx"]),
@@ -25,6 +27,7 @@ TOOLS = {
               ["bioconductor-scran"]),
     "glmGamPoi": ("r", "glmGamPoi", "glmGamPoi (R): makes SCTransform much faster. Used by Normalize, method SCTransform (optional; it runs without it, slower).",
                   ["bioconductor-glmgampoi"]),
+    "batchelor": ("r", "batchelor", "batchelor (R): FastMNN integration. Used by Integration, method FastMNN. A few minutes.", ["bioconductor-batchelor"]),
     "harmony (R)": ("r", "harmony", "Harmony (R): integration inside Seurat. Used by Integration, method Harmony in Seurat.", ["r-harmony"]),
 }
 
@@ -125,6 +128,8 @@ def conda_exe() -> Optional[str]:
 # removed. On those Macs, Install downloads celda's source, swaps in the current name (Map<SparseMatrix>) and builds it.
 UNAVAILABLE = {}
 SOURCE_BUILD = {"decontX"} if (sys.platform == "darwin" and platform.machine() == "arm64") else set()
+# Bioconductor packages with no conda build for Apple Silicon: installed with BiocManager inside R instead
+BIOC_INSTALL = {"batchelor": "batchelor"} if (sys.platform == "darwin" and platform.machine() == "arm64") else {}
 _CELDA_R = r"""
 options(repos = BiocManager::repositories())
 td <- tempfile("celda_"); dir.create(td)
@@ -166,8 +171,13 @@ def install(names: Sequence[str], log: Optional[Logger] = None):
     with _INSTALL_LOCK:
         log(f"Installing {', '.join(names)} (this can take several minutes)")
         build = [n for n in names if n in SOURCE_BUILD]
+        bioc = [n for n in names if n in BIOC_INSTALL]
         if build:   # conda part: R, compilers' runtime and BiocManager; the package itself is built below
             pkgs = [p for p in pkgs if not p.startswith("bioconductor-celda")] + ["r-biocmanager"]
+        if bioc:
+            drop = {q for n in bioc for q in TOOLS[n][3]}
+            pkgs = [p for p in pkgs if p not in drop] + ["r-biocmanager"]
+        pkgs = list(dict.fromkeys(pkgs))
         run([info["conda"], "install", "-y", "-p", info["prefix"], "-c", "conda-forge", "-c", "bioconda", *pkgs], log=log)
         for n in build:
             log(f"Building {n} from source (no ready-made package for this Mac; takes a few minutes)")
@@ -180,6 +190,14 @@ def install(names: Sequence[str], log: Optional[Logger] = None):
                 run([rs, fh.name], log=log)
             finally:
                 os.unlink(fh.name)
+        for n in bioc:
+            log(f"Installing {n} from Bioconductor (no ready-made conda package for this Mac; a few minutes)")
+            rs = find_rscript()
+            if not rs:
+                raise RuntimeError("R (Rscript) was not found; install R first.")
+            pk = BIOC_INSTALL[n]
+            run([rs, "-e", f"options(repos = BiocManager::repositories()); BiocManager::install('{pk}', ask = FALSE, update = FALSE); "
+                           f"if (!requireNamespace('{pk}', quietly = TRUE)) stop('{pk} did not install')"], log=log)
         r_packages(refresh=True)
         log("Done.")
 

@@ -32,6 +32,7 @@ dependencies:
   - r-harmony
   - r-soupx
   - bioconductor-scdblfinder
+  - bioconductor-batchelor   # FastMNN (on Apple Silicon: install from the app, it uses BiocManager)
   - bioconductor-celda
   - bioconductor-genomeinfodbdata
   - pip
@@ -39,4 +40,6 @@ dependencies:
       - scib-metrics>=0.5
       - adjustText           # label placement on UMAPs
       - harmonypy            # pip: not reliably on conda-forge
+      - scanorama
+      - bbknn
       - -e .

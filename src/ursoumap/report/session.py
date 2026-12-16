@@ -32,7 +32,9 @@ PY_PACKAGES = [
     ("scikit-misc", ["scikit-misc"], "skmisc", "seurat_v3 highly variable genes (loess)"),
     ("scikit-image", ["scikit-image"], "skimage", "Image helpers for figures"),
     ("harmonypy", ["harmonypy"], "harmonypy", "Integration: Harmony (Python)"),
-    ("scvi-tools", ["scvi-tools"], "scvi", "Integration: scVI"),
+    ("scvi-tools", ["scvi-tools"], "scvi", "Integration: scVI and scANVI"),
+    ("scanorama", ["scanorama"], "scanorama", "Integration: Scanorama"),
+    ("bbknn", ["bbknn"], "bbknn", "Integration: BBKNN (batch-balanced neighbor graph)"),
     ("torch", ["torch"], "torch", "Deep learning backend of scVI"),
     ("scib-metrics", ["scib-metrics"], "scib_metrics", "Integration: scIB benchmark"),
     ("jax", ["jax"], "jax", "Backend of scIB metrics"),
@@ -49,11 +51,12 @@ PY_PACKAGES = [
 
 # R packages ursoUMAP calls (R/urso.R), with what they are used for
 R_PACKAGES = [
-    ("Seurat", "Seurat engine (QC, PCA & UMAP, clustering, markers), SCTransform, reading and writing .rds"),
+    ("Seurat", "Seurat engine (QC, PCA & UMAP, clustering, markers), SCTransform, RPCA / CCA integration, reading and writing .rds"),
     ("SeuratObject", "Seurat objects (.rds input and output)"),
     ("Matrix", "Sparse matrices passed between Python and R"),
     ("jsonlite", "Settings passed from Python to R"),
-    ("SingleCellExperiment", "Reading SingleCellExperiment .rds files; scDblFinder, scran, decontX input"),
+    ("SingleCellExperiment", "Reading SingleCellExperiment .rds files; scDblFinder, scran, decontX, FastMNN input"),
+    ("batchelor", "Integration: FastMNN"),
     ("scDblFinder", "Doublets: scDblFinder"),
     ("SoupX", "Ambient RNA: SoupX"),
     ("celda", "Ambient RNA: decontX"),
@@ -245,8 +248,12 @@ def method_text(key, prm, info, p):
         return s + (f" Regressed out (scanpy.pp.regress_out): {_choice_label(next(f for f in S.STEP['cellcycle']['fields'] if f['key'] == 'regress'), reg)}; "
                     "PCA, neighbors and UMAP were re-run." if reg else "")
     if key == "integrate":
-        names = {"harmony": "Harmony (harmonypy)", "scvi": "scVI (scvi-tools)", "harmony_r": "Harmony in Seurat (R)"}
-        ms = ", ".join(names.get(m, m) for m in (g("methods") or [])) or "none"
+        names = {"harmony": "Harmony (harmonypy)", "scvi": "scVI (scvi-tools)", "harmony_r": "Harmony in Seurat (R)",
+                 "scanvi": f"scANVI (scvi-tools, labels from '{g('scanvi_labels')}')", "scanorama": "Scanorama", "fastmnn": "FastMNN (batchelor, R)",
+                 "seurat_rpca": "Seurat RPCA (IntegrateLayers, R)", "seurat_cca": "Seurat CCA (IntegrateLayers, R)",
+                 "bbknn": "BBKNN (batch-balanced neighbor graph; graph-only scIB scores)"}
+        mm = [m for m in (g("methods") or []) if m != "scanvi" or g("scanvi_labels")]
+        ms = ", ".join(names.get(m, m) for m in mm) or "none"
         used = info.get("used", "")
         return (f"Batches ({g('batch_key') or 'sample column'}) were integrated with {ms}; unintegrated PCA kept as the baseline."
                 + (" Methods were scored with the scIB benchmark (scib-metrics)." if g("benchmark") else "")
@@ -342,10 +349,18 @@ def used_packages(p):
         ms = prm["integrate"].get("methods") or []
         if "harmony" in ms:
             py.add("harmonypy")
-        if "scvi" in ms:
+        if "scvi" in ms or ("scanvi" in ms and prm["integrate"].get("scanvi_labels")):
             py |= {"scvi-tools", "torch"}
         if "harmony_r" in ms:
             r |= {"harmony", "Seurat"}
+        if "scanorama" in ms:
+            py.add("scanorama")
+        if "bbknn" in ms:
+            py.add("bbknn")
+        if "fastmnn" in ms:
+            r |= {"batchelor", "SingleCellExperiment"}
+        if "seurat_rpca" in ms or "seurat_cca" in ms:
+            r.add("Seurat")
         if prm["integrate"].get("benchmark"):
             py |= {"scib-metrics", "jax"}
     if "cluster" in done:
