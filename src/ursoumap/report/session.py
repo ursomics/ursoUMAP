@@ -645,7 +645,6 @@ def _pdf(info, out):
     """A4 pages drawn with matplotlib: headings, the sessionInfo block and striped tables that wrap and continue on the next page."""
     from matplotlib.backends.backend_pdf import PdfPages
     from matplotlib.figure import Figure
-    from matplotlib.patches import Rectangle
 
     W, H = 8.27, 11.69; L, R_, T, B = 0.7, 0.7, 0.75, 0.75
     CW = W - L - R_
@@ -716,6 +715,12 @@ def _pdf(info, out):
         need(before + size * 1.6 / 72 + 0.3); state["y"] -= before
         put(L, state["y"], s, size, color, True); state["y"] -= size * 1.5 / 72
 
+    def rule(y, lw):
+        """Thin black line across the text width at height y (inches), placed in the same coordinates as the text."""
+        from matplotlib.lines import Line2D
+        f = state["fig"]
+        f.lines.append(Line2D([L / W, (W - R_) / W], [y / H, y / H], transform=f.transFigure, color="black", linewidth=lw, figure=f))
+
     def table(hdr, rows, fracs, size=7.5):
         widths = [f * CW for f in fracs]; lh = size * 1.3 / 72; pad = 0.05
 
@@ -727,9 +732,8 @@ def _pdf(info, out):
 
         def draw(cells, kind):
             h = row_h(cells, kind); f = state["fig"]; y = state["y"]
-            fill = HEAD if kind == "hdr" else (STRIPE if kind == "odd" else None)
-            if fill:
-                f.patches.append(Rectangle((L, y - h), CW, h, transform=f.dpi_scale_trans, facecolor=fill, edgecolor="none", figure=f))
+            if kind == "hdr":   # plain white table: a thin black rule above and below the header, no shading
+                rule(y, 0.8); rule(y - h, 0.6)
             x = L
             for j, ((c, w), ls) in enumerate(zip(zip(cells, widths), lines(cells, kind))):
                 col = DARK
@@ -742,8 +746,9 @@ def _pdf(info, out):
         for i, r in enumerate(rows):
             r = [str(x) for x in r]
             if state["y"] - row_h(r) < B:
-                new_page(); draw(hdr, "hdr")
-            draw(r, "odd" if i % 2 else "even")
+                rule(state["y"], 0.6); new_page(); draw(hdr, "hdr")
+            draw(r, "row")
+        rule(state["y"], 0.6)
         state["y"] -= 0.12
 
     new_page()
