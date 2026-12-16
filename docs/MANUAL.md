@@ -46,7 +46,26 @@ The desktop app and the web UI have the same pages and the same features, so eve
 
 ## 2. Installing
 
-### 2.1 What you need
+### 2.0 Download the app (no Python needed)
+
+The quickest way to start is the ready-made app from the [Releases page](https://github.com/ursomics/ursoUMAP/releases/latest). It is the complete desktop app with Python and every Scanpy-path tool inside, so you do not need conda.
+
+| System | File | How to install |
+|---|---|---|
+| macOS (Apple Silicon) | `ursoUMAP-<version>-arm64.dmg` | Open the dmg and drag **ursoUMAP** onto **Applications**. The app is signed and notarized by Apple, so it opens without warnings. |
+| Windows 10/11 (64-bit) | `ursoUMAP-Setup-<version>.exe` | Run the installer. It is not code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*: click **More info**, then **Run anyway**. |
+| Linux (x86_64) | `ursoUMAP-<version>-x86_64.AppImage` | Make it executable (`chmod +x ursoUMAP-*.AppImage`) and run it. Needs FUSE 2 (`sudo apt install libfuse2`; `libfuse2t64` on Ubuntu 24.04). Built on Ubuntu 22.04, so it runs there and on newer systems. |
+
+What is and is not inside:
+
+* **Included and working out of the box:** every step on the Scanpy path (QC, Scrublet, normalization and HVGs, PCA / UMAP / PaCMAP / TriMAP, cell cycle, Harmony, Scanorama, BBKNN, the scIB benchmark, Leiden / Louvain / k-means / hierarchical / HDBSCAN, markers and labels), Subset & recluster, Plot studio, every report and export to `.h5ad`. *Help → Open web UI in browser* starts the web UI from the app.
+* **Size:** the download is about 320 MB for macOS, similar for Windows and Linux; about 800 MB once installed, because Python, Qt and the analysis libraries are inside.
+* **R is not included.** The Seurat engine, `.rds` files, scDblFinder, SoupX, decontX, scran, FastMNN, Seurat RPCA / CCA and Harmony (R) need R installed separately (section 2.5). The app looks for `Rscript` on your PATH and in the usual folders; set `URSO_RSCRIPT` if R is somewhere else. Until R is found, those options say so.
+* **scVI and scANVI are not included** (PyTorch is too large to bundle). Install from source (section 2.3) for those.
+* **Install buttons** in *Packages in this machine* are for the conda installation; in the app, install R packages from R itself.
+* **Intel Macs:** use the conda installation (section 2.3) for now.
+
+### 2.1 What you need (installing from source)
 
 * macOS (Apple Silicon or Intel), Windows 10/11 or Linux.
 * About 5 GB of free disk space for the environment, more for your data.
@@ -112,6 +131,16 @@ The R-based options (Seurat engine, `.rds` files, scDblFinder, SoupX, decontX, s
 ```bash
 export URSO_RSCRIPT=/Library/Frameworks/R.framework/Resources/bin/Rscript
 ```
+
+**With the downloadable app**, install R from [CRAN](https://cran.r-project.org), then in R:
+
+```r
+install.packages(c("Seurat", "SeuratObject", "jsonlite", "SoupX", "harmony"))
+if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+BiocManager::install(c("SingleCellExperiment", "scDblFinder", "scran", "batchelor", "celda", "glmGamPoi"))
+```
+
+Restart ursoUMAP afterwards: the R options are found automatically.
 
 ### 2.6 Updating
 

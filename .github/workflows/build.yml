@@ -1,0 +1,135 @@
+# Builds the ursoUMAP desktop app for macOS (Apple Silicon + Intel), Windows and Linux.
+# - Push a tag like v0.1.0  -> builds everything and attaches it to a draft GitHub Release.
+# - Actions tab -> "Build desktop apps" -> Run workflow  -> builds everything as downloadable artifacts.
+# The signed + notarized macOS dmg is built on a Mac (packaging/macos/build_app.sh) and added to the Release by hand.
+# The macOS jobs here run only when the repository variable MAC_CI is 1 (then add the signing secrets, see docs/BUILDING.md).
+name: Build desktop apps
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    if: ${{ vars.MAC_CI == '1' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Import Developer ID certificate
+        id: cert
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          P12_PASS: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_PASS: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then echo "mode=--no-sign" >> "$GITHUB_OUTPUT"; echo "No certificate secret: unsigned build"; exit 0; fi
+          KC="$RUNNER_TEMP/build.keychain-db"; KCPASS=$(uuidgen)
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KCPASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPASS" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASS" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KCPASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s "$KC"
+          if [ -n "$APPLE_ID" ]; then
+            xcrun notarytool store-credentials ursodata-notary --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASS" --keychain "$KC"
+            echo "mode=" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=--no-notarize" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build .app and .dmg
+        env:
+          PYTHON: python
+        run: bash packaging/macos/build_app.sh ${{ steps.cert.outputs.mode }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ursoUMAP-macos-${{ runner.arch }}
+          path: dist/*.dmg
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Decode signing certificate
+        env:
+          PFX: ${{ secrets.WINDOWS_PFX_BASE64 }}
+        shell: pwsh
+        run: |
+          if ($env:PFX) {
+            [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:PFX))
+            "URSO_SIGN_PFX=$env:RUNNER_TEMP\cert.pfx" | Out-File -Append $env:GITHUB_ENV
+          }
+      - name: Build installer
+        env:
+          URSO_SIGN_PASS: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
+      - name: Self-test (demo run with the built app)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\app\ursoUMAP\ursoUMAP.exe -ArgumentList "--selftest","$env:RUNNER_TEMP\selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+          if (-not (Get-ChildItem -Recurse "$env:RUNNER_TEMP\selftest" -Filter *.pptx)) { throw "self-test made no report" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ursoUMAP-windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Qt runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libfuse2
+      - name: Build AppImage
+        env:
+          PYTHON: python
+        run: bash packaging/linux/build_appimage.sh
+      - name: Self-test (demo run with the built app)
+        run: |
+          QT_QPA_PLATFORM=offscreen dist/app/ursoUMAP/ursoUMAP --selftest "$RUNNER_TEMP/selftest"
+          ls -R "$RUNNER_TEMP/selftest" | grep -q pptx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ursoUMAP-linux
+          path: dist/*.AppImage
+
+  release:
+    # Runs even if one platform failed, so the packages that did build still reach the Release.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: out/*
+          fail_on_unmatched_files: false

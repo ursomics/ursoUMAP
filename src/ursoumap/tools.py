@@ -155,6 +155,10 @@ cat("celda", as.character(packageVersion("celda")), "built from source\n")
 
 
 def install_info() -> dict:
+    if getattr(sys, "frozen", False):
+        return dict(available=False, reason="The downloadable ursoUMAP app has its Python packages built in. For the R options, install R and the "
+                    "R packages yourself (see the manual, section 2.5). scVI / scANVI need the conda installation from source.",
+                    conda=None, prefix=sys.prefix, packages={k: v[3] for k, v in TOOLS.items()}, unavailable=UNAVAILABLE)
     exe = conda_exe()
     reason = "" if exe else "conda/mamba was not found. Install Miniforge, then create the ursoumap environment (see README)."
     if not reason and not (Path(sys.prefix) / "conda-meta").is_dir():

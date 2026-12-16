@@ -632,6 +632,19 @@ class Main(QMainWindow):
             QMessageBox.warning(self, "User manual", str(e))
 
     def open_web(self):
+        if getattr(sys, "frozen", False):   # the downloadable app has no separate python: serve the web UI from this process
+            import socket, threading, webbrowser
+            if getattr(self, "_web_port", None):
+                webbrowser.open(f"http://127.0.0.1:{self._web_port}/"); return
+            port = 8766
+            for port in range(8766, 8800):
+                with socket.socket() as s_:
+                    if s_.connect_ex(("127.0.0.1", port)):
+                        break
+            from ..web.server import serve
+            threading.Thread(target=serve, kwargs=dict(port=port, open_browser=True), daemon=True).start()
+            self._web_port = port
+            return
         import subprocess
         subprocess.Popen([sys.executable, "-m", "ursoumap.cli", "web"])
 
