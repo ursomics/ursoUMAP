@@ -23,8 +23,8 @@ PY_PACKAGES = [
     ("scipy", ["scipy"], "scipy", "Sparse matrices, Matrix Market files for R"),
     ("pandas", ["pandas"], "pandas", "Tables and cell metadata"),
     ("h5py", ["h5py"], "h5py", "Reading .h5ad / .h5 files"),
-    ("scikit-learn", ["scikit-learn"], "sklearn", "Silhouette and ARI scores in the resolution sweep"),
-    ("python-igraph", ["igraph", "python-igraph"], "igraph", "Leiden clustering (igraph flavor)"),
+    ("scikit-learn", ["scikit-learn"], "sklearn", "Silhouette / ARI scores; k-means, MiniBatch k-means, hierarchical (Ward) and HDBSCAN clustering"),
+    ("python-igraph", ["igraph", "python-igraph"], "igraph", "Leiden (igraph flavor) and Louvain (igraph multilevel) clustering"),
     ("leidenalg", ["leidenalg"], "leidenalg", "Leiden algorithm (installed with the core packages)"),
     ("umap-learn", ["umap-learn"], "umap", "UMAP embedding (used by Scanpy)"),
     ("pynndescent", ["pynndescent"], "pynndescent", "Nearest-neighbor graph (used by Scanpy)"),
@@ -271,7 +271,24 @@ def method_text(key, prm, info, p):
                 + (" Methods were scored with the scIB benchmark (scib-metrics)." if g("benchmark") else "")
                 + (f" Clustering used {used}." if used else ""))
     if key == "cluster":
-        algo = "Seurat FindClusters (R)" if g("engine") == "seurat" else "Leiden (scanpy.tl.leiden, igraph flavor)"
+        m = g("method") or "leiden"
+        basis = "the step 5 basis (or the integrated embedding chosen in step 7)"
+        if m == "kmeans":
+            mini = {"yes": True, "no": False}.get(g("kmeans_mini"), (info.get("settings") or "").startswith("MiniBatch"))
+            return (f"{'MiniBatch k-means (scikit-learn MiniBatchKMeans)' if mini else 'k-means (scikit-learn KMeans, 10 starts)'} with k = {g('k')} "
+                    f"on {basis}, seed {g('seed')}. Result: {info.get('summary', '')}.")
+        if m == "hclust":
+            cut = float(g("hclust_cut") or 0)
+            return (f"Hierarchical clustering (scikit-learn AgglomerativeClustering, Ward linkage) on {basis}, "
+                    + (f"tree cut at distance {cut:g}" if cut > 0 else f"k = {g('k')}") + f". Result: {info.get('summary', '')}.")
+        if m == "hdbscan":
+            return (f"HDBSCAN (scikit-learn) on {basis}, min cluster size {g('min_cluster_size')}"
+                    + (f", min samples {g('min_samples')}" if g("min_samples") else "") + "; cells in no cluster are 'unassigned'. "
+                    f"Result: {info.get('summary', '')}.")
+        if g("engine") == "seurat":
+            algo = "Seurat FindClusters (R, Louvain)"
+        else:
+            algo = "Louvain (igraph multilevel on the scanpy neighbor graph)" if m == "louvain" else "Leiden (scanpy.tl.leiden, igraph flavor)"
         return (f"{algo} over resolutions {g('res_min'):g} to {g('res_max'):g} in steps of {g('res_step'):g}; silhouette and ARI between "
                 f"resolutions with scikit-learn. Result: {info.get('summary', '')}.")
     if key == "markers":
@@ -382,10 +399,14 @@ def used_packages(p):
             py |= {"scib-metrics", "jax"}
     if "cluster" in done:
         py.add("scikit-learn")
-        if prm["cluster"]["engine"] == "seurat":
-            r.add("Seurat")
-        else:
-            py.add("python-igraph")
+        cm = prm["cluster"].get("method", "leiden")
+        if cm in ("leiden", "louvain"):
+            if prm["cluster"]["engine"] == "seurat":
+                r.add("Seurat")
+            else:
+                py.add("python-igraph")
+                if cm == "leiden":
+                    py.add("leidenalg")
     if "markers" in done and prm["markers"]["method"] == "seurat":
         r.add("Seurat")
     if p.figures:

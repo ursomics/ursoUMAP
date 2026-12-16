@@ -42,18 +42,20 @@ def save_figure(p, kind, args=None, style=None, name=None, title=None):
 # the standard set made by "Make standard figures" (after a full run)
 STANDARD = [
     ("qc_violin", dict(stage="before")), ("qc_scatter", dict(stage="before")), ("qc_violin", dict(stage="after")),
-    ("doublet_hist", {}), ("hvg", {}), ("elbow", {}), ("embedding", dict(basis="X_pca", color="leiden")),
+    ("doublet_hist", {}), ("hvg", {}), ("elbow", {}), ("embedding", dict(basis="X_pca", color="__clusters__")),
     ("cellcycle", {}), ("integration", {}), ("scib", {}), ("sweep", {}), ("clustree", {}),
-    ("embedding", dict(basis="X_umap", color="leiden")), ("embedding", dict(basis="X_umap", color="__sample__")),
-    ("dotplot", dict(groupby="leiden", n_genes=3)), ("marker_table", dict(groupby="leiden", n_genes=10)), ("composition", dict(groupby="leiden")),
+    ("embedding", dict(basis="X_umap", color="__clusters__")), ("embedding", dict(basis="X_umap", color="__sample__")),
+    ("dotplot", dict(groupby="__clusters__", n_genes=3)), ("marker_table", dict(groupby="__clusters__", n_genes=10)), ("composition", dict(groupby="__clusters__")),
 ]
 
 
 def standard_figures(p, log=None):
     made, skipped = [], []
     sk = p.params["data"].get("sample_key")
+    from ..steps.cluster import clusters_key
+    ck = clusters_key(p.adata)
     for kind, args in STANDARD:
-        args = dict(args)
+        args = {k: (ck if v == "__clusters__" else v) for k, v in args.items()}
         if args.get("color") == "__sample__":
             if not sk:
                 continue

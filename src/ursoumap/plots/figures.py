@@ -160,7 +160,9 @@ def _total(ax, n, style):
 def embedding(p, args, style, ax=None, fig=None, adata=None, basis=None, color=None, title=None, legend=True, total=None):
     adata = adata if adata is not None else p.adata
     basis = basis or args.get("basis") or ("X_umap" if "X_umap" in adata.obsm else "X_pca")
-    color = color if color is not None else args.get("color") or ("leiden" if "leiden" in adata.obs else None)
+    from ..steps.cluster import clusters_key
+    ck = clusters_key(adata)
+    color = color if color is not None else args.get("color") or (ck if ck in adata.obs else None)
     if basis not in adata.obsm:
         raise KeyError(f"No '{basis}' embedding yet. Run PCA & UMAP first.")
     dims = args.get("dims") or (0, 1)
@@ -517,10 +519,15 @@ def scib(p, args, style):
 
 
 # ======================================================================================== clustering
+def _ck(p):
+    from ..steps.cluster import clusters_key
+    return clusters_key(getattr(p, "adata", None))
+
+
 def _sweep_df(p):
     f = p.outdir / "tables" / "resolution_sweep.csv"
-    if not f.exists():
-        raise RuntimeError("Run clustering (step 8) first.")
+    if not f.exists() or not len(p.adata.uns.get("urso", {}).get("resolutions", [])):
+        raise RuntimeError("No resolution sweep: it is made by Leiden or Louvain (step 8).")
     return pd.read_csv(f)
 
 
@@ -546,7 +553,8 @@ def sweep(p, args, style):
 def clustree(p, args, style):
     """Cluster tree: one row per resolution, one node per cluster (size = cells), edges = share of a cluster's cells from the row above."""
     a = p.adata
-    from ..steps.cluster import rkey
+    from ..steps.cluster import rkey as _rkey, sweep_key
+    rkey = lambda r: _rkey(r, sweep_key(a))
     res = [r for r in a.uns.get("urso", {}).get("resolutions", []) if rkey(r) in a.obs]
     maxn = int(args.get("max_res") or 12)
     if len(res) > maxn:
@@ -592,7 +600,8 @@ def clustree(p, args, style):
 
 def umap_grid(p, args, style):
     a = p.adata
-    from ..steps.cluster import rkey
+    from ..steps.cluster import rkey as _rkey, sweep_key
+    rkey = lambda r: _rkey(r, sweep_key(a))
     res = [r for r in a.uns.get("urso", {}).get("resolutions", []) if rkey(r) in a.obs]
     pick = args.get("resolutions") or res
     if len(pick) > 12:
@@ -629,7 +638,7 @@ def _marker_genes(p, args, groupby):
 
 def marker_df(p, groupby=None):
     from ..project import slug
-    gb = groupby or p.params["markers"].get("groupby") or "leiden"
+    gb = groupby or p.params["markers"].get("groupby") or _ck(p)
     f = p.outdir / "tables" / f"markers_{gb}.csv"
     if not f.exists():
         raise RuntimeError(f"No marker table for '{gb}'. Run markers (step 9) with Group by = {gb}.")
@@ -640,7 +649,7 @@ def _sc_plot(p, args, style, fn):
     import scanpy as sc
     ST.apply_rc(style)
     a = p.adata
-    gb = args.get("groupby") or p.params["markers"].get("groupby") or "leiden"
+    gb = args.get("groupby") or p.params["markers"].get("groupby") or _ck(p)
     genes = _marker_genes(p, args, gb)
     if isinstance(genes, dict):
         cats = [str(c) for c in a.obs[gb].cat.categories] if str(a.obs[gb].dtype) == "category" else list(genes)
@@ -693,7 +702,7 @@ def violin(p, args, style):
 
 
 def marker_table(p, args, style):
-    gb = args.get("groupby") or p.params["markers"].get("groupby") or "leiden"
+    gb = args.get("groupby") or p.params["markers"].get("groupby") or _ck(p)
     df = marker_df(p, gb)
     n = int(args.get("n_genes") or 10)
     from ..steps.cluster import top_table
@@ -716,7 +725,7 @@ def marker_table(p, args, style):
 
 def composition(p, args, style):
     a = p.adata
-    gb = args.get("groupby") or "leiden"
+    gb = args.get("groupby") or _ck(p)
     split = args.get("split") or p.params["data"].get("sample_key")
     if not split or split not in a.obs:
         raise ValueError("Choose a 'Split by' column (e.g. sample).")
@@ -797,11 +806,11 @@ def _finish(fig, kind, style):
 def auto_title(p, kind, args):
     lab = S.PLOT[kind]["label"]
     if kind == "embedding":
-        return f"{_basis_label(args.get('basis') or 'X_umap', getattr(p, 'adata', None))} · {args.get('color') or 'leiden'}"
+        return f"{_basis_label(args.get('basis') or 'X_umap', getattr(p, 'adata', None))} · {args.get('color') or _ck(p)}"
     if kind == "feature":
         return f"Feature plot · {', '.join(args.get('genes') or [])}"
     if kind in ("dotplot", "heatmap", "matrixplot", "violin", "marker_table", "composition"):
-        return f"{lab} · {args.get('groupby') or 'leiden'}"
+        return f"{lab} · {args.get('groupby') or _ck(p)}"
     if kind in ("qc_violin", "qc_scatter"):
         return f"{lab} ({args.get('stage', 'before')} filtering)"
     return lab
@@ -817,8 +826,12 @@ def caption(p, kind, args):
         if u.get("rep") and u.get("rep") != "X_pca":
             from ..steps.integrate import LABEL
             bits.append(LABEL.get(u["rep"], u["rep"]))
-        if u.get("resolution") is not None and ("leiden" in str(args.get("color", "leiden")) or kind != "embedding"):
-            bits.append(f"Leiden r={u['resolution']:g}, {a.obs['leiden'].nunique() if 'leiden' in a.obs else '?'} clusters")
+        ck = _ck(p)
+        if ck in a.obs and (str(args.get("color", ck)).startswith(ck) or kind != "embedding"):
+            from ..steps.cluster import METHODS
+            m = u.get("cluster_method", "leiden")
+            bits.append(f"{METHODS.get(m, m)}" + (f" r={u['resolution']:g}" if u.get("resolution") is not None and m in ("leiden", "louvain") else "")
+                        + f", {a.obs[ck].nunique()} clusters")
         if p.params["reduce"]:
             bits.append(f"{p.params['reduce']['n_neighbors']} neighbors")
     if kind in ("dotplot", "heatmap", "matrixplot", "marker_table"):

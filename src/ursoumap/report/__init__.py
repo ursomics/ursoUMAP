@@ -12,7 +12,7 @@ DARK = (0x1F, 0x23, 0x28)
 MUTE = (0x6B, 0x72, 0x80)
 
 DEFAULTS = dict(title="", subtitle="", author="", title_slide=True, summary_slide=True, params_slide=True, marker_slides=True,
-                marker_groupby="leiden", marker_top=10, clusters_per_slide=8, label_col="", captions=True, extra_images=[], file_name="")
+                marker_groupby="", marker_top=10, clusters_per_slide=8, label_col="", captions=True, extra_images=[], file_name="")
 
 
 def _rgb(t):
@@ -54,7 +54,7 @@ def build(p, figure_ids, options=None, out=None, log=None):
         bg = s.shapes.add_shape(1, 0, 0, W, H); bg.fill.solid(); bg.fill.fore_color.rgb = _rgb((0xF6, 0xF4, 0xF0)); bg.line.fill.background()
         bar = s.shapes.add_shape(1, Inches(0.8), Inches(2.6), Inches(1.2), Inches(0.1)); bar.fill.solid(); bar.fill.fore_color.rgb = _rgb(ACCENT); bar.line.fill.background()
         text(s, Inches(0.8), Inches(2.8), W - Inches(1.6), Inches(1.2), o["title"] or f"{p.name}: single-cell analysis", 40, True)
-        sub = o["subtitle"] or (f"{a.n_obs:,} cells · {a.n_vars:,} genes" + (f" · {a.obs['leiden'].nunique()} clusters" if "leiden" in a.obs else ""))
+        sub = o["subtitle"] or (f"{a.n_obs:,} cells · {a.n_vars:,} genes" + (f" · {a.obs[_ck(a)].nunique()} clusters" if _ck(a) in a.obs else ""))
         text(s, Inches(0.8), Inches(4.0), W - Inches(1.6), Inches(0.6), sub, 18, False, MUTE)
         text(s, Inches(0.8), Inches(4.6), W - Inches(1.6), Inches(0.6), (o["author"] + " · " if o["author"] else "") + time.strftime("%d %B %Y"), 14, False, MUTE)
         n_slides += 1
@@ -151,7 +151,7 @@ def _table(slide, rows, x, y, w, col_w=None, size=11):
 def _marker_slides(prs, p, o, header, blank):
     from pptx.util import Inches
     from ..steps.cluster import top_table
-    gb = o.get("marker_groupby") or "leiden"
+    gb = o.get("marker_groupby") or p.params["markers"].get("groupby") or _ck(p.adata)
     f = p.outdir / "tables" / f"markers_{gb}.csv"
     if not f.exists():
         p.log(f"No marker table for '{gb}'; marker slides skipped"); return 0
@@ -171,3 +171,8 @@ def _marker_slides(prs, p, o, header, blank):
         _table(s, rows, Inches(0.5), Inches(1.4), W - Inches(1), None, 11 if len(t) <= 12 else 9)
         n += 1
     return n
+
+
+def _ck(a):
+    from ..steps.cluster import clusters_key
+    return clusters_key(a)

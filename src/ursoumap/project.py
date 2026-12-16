@@ -355,7 +355,8 @@ class Project:
 
     def import_labels(self, path, column="cell_type", groupby=None):
         m, gb, _ = self.read_labels(path)
-        gb = groupby or gb or self.params["markers"].get("groupby") or "leiden"
+        from .steps.cluster import clusters_key
+        gb = groupby or gb or self.params["markers"].get("groupby") or clusters_key(self.adata)
         known = set(self.adata.obs[gb].astype(str))
         miss = [k for k in m if k not in known]
         if miss:
@@ -514,6 +515,9 @@ def start_job(title, fn, project: Project | None = None, on_done=None) -> Job:
 
 
 # ------------------------------------------------------------------ subset & recluster (branches)
+CLUSTER_COLS = ("leiden", "louvain", "kmeans", "hclust", "hdbscan")   # result columns of step 8
+
+
 def make_branch(p: Project, name, groupby=None, groups=None, query=None, cells=None, start="normalize"):
     """A new project in <outdir>/branches/<name> with the chosen cells. Raw counts and all cell metadata are kept (cluster columns are renamed
     to parent_<column>); analysis restarts at `start` (normalize by default: new HVGs, PCA, integration, clustering)."""
@@ -536,9 +540,9 @@ def make_branch(p: Project, name, groupby=None, groups=None, query=None, cells=N
     sub = a[mask].copy()
     obs = sub.obs.copy()
     for c in list(obs.columns):
-        if c == "leiden" or c.startswith("leiden_r") or c in ("scib_labels",):
-            if c == "leiden":
-                obs["parent_leiden"] = obs[c].astype(str)
+        if c in CLUSTER_COLS or c.startswith(("leiden_r", "louvain_r")) or c in ("scib_labels",):
+            if c in CLUSTER_COLS:   # the parent's clusters stay visible as parent_<method>
+                obs[f"parent_{c}"] = obs[c].astype(str)
             del obs[c]
     import anndata as ad_
     keep_layers = {k: v for k, v in sub.layers.items() if k in ("counts", "counts_raw")}
@@ -576,7 +580,9 @@ def write_back(parent: Project, branch: Project, column, new_column=None, sep=":
     if column not in branch.adata.obs:
         raise KeyError(f"'{column}' is not in the branch")
     new_column = new_column or f"{column}_sub"
-    base_col = column if column in parent.adata.obs else ("leiden" if "leiden" in parent.adata.obs else None)
+    from .steps.cluster import clusters_key
+    ck = clusters_key(parent.adata)
+    base_col = column if column in parent.adata.obs else (ck if ck in parent.adata.obs else None)
     base = parent.adata.obs[base_col].astype(str) if base_col else pd.Series("", index=parent.adata.obs_names)
     lab = base.copy()
     common = branch.adata.obs_names.intersection(parent.adata.obs_names)

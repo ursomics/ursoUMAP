@@ -20,12 +20,14 @@ from PySide6.QtWidgets import (
 
 from .. import schema as S, __version__
 from ..project import Project, make_branch, write_back, LOCK, preview_key
+from ..steps.cluster import clusters_key
 
 MAC, WIN = sys.platform == "darwin", sys.platform.startswith("win")
 STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
 ACCENT = "#E8478B"   # logo magenta (logo palette: #FF9EC0 light, #E8478B, #9C1F55 deep)
 PAGES = S.STEPS + S.EXTRA_PAGES
 LOG_FILE = Path.home() / ".ursoumap" / "desktop.log"
+SWEEP_FIGS = ("sweep", "clustree", "umap_grid")   # only Leiden / Louvain make a resolution sweep
 PREVIEWS = {   # every figure a step makes, shown in its Result (each with Save figure / Edit…)
     "data": [("top_genes", {}), ("qc_violin", {"stage": "before", "groupby": "@sample"}), ("qc_scatter", {"stage": "before"})],
     "qc": [("qc_violin", {"stage": "before", "groupby": "@sample"}), ("qc_scatter", {"stage": "before"}),
@@ -33,7 +35,7 @@ PREVIEWS = {   # every figure a step makes, shown in its Result (each with Save 
     "doublets": [("doublet_hist", {})], "normalize": [("hvg", {})],
     "reduce": [("elbow", {}), ("pca_loadings", {}), ("embedding", {"basis": "X_pca", "color": "@sample"}), ("embedding", {"basis": "X_umap", "color": "@sample"})],
     "cellcycle": [("cellcycle", {})], "integrate": [("scib", {}), ("integration", {})],
-    "cluster": [("sweep", {}), ("clustree", {}), ("embedding", {"basis": "X_umap", "color": "leiden"}), ("composition", {"groupby": "leiden", "split": "@sample"}),
+    "cluster": [("sweep", {}), ("clustree", {}), ("embedding", {"basis": "X_umap", "color": "@clusters"}), ("composition", {"groupby": "@clusters", "split": "@sample"}),
                 ("umap_grid", {})],
     "markers": [("dotplot", {"groupby": "@groupby", "n_genes": 3}), ("embedding", {"basis": "X_umap", "color": "@groupby"}),
                 ("heatmap", {"groupby": "@groupby", "n_genes": 3}), ("matrixplot", {"groupby": "@groupby", "n_genes": 3})],
@@ -1064,6 +1066,8 @@ class Main(QMainWindow):
             grid = QGridLayout(); grid.setSpacing(12); n = 0
             figs = []
             for k_, a_ in PREVIEWS.get(s["key"], []):   # (kind, default args, key, edited args, edited style or None)
+                if s["key"] == "cluster" and k_ in SWEEP_FIGS and not len(p.adata.uns.get("urso", {}).get("resolutions", [])):
+                    continue   # k-means / hierarchical / HDBSCAN make no resolution sweep
                 a0 = self._fig_args(a_); key = preview_key(s["key"], k_, a0); ed = p.preview_edits.get(key)
                 figs.append((k_, a0, key, ed["args"] if ed else a0, ed["style"] if ed else None))
             if len(figs) > 1:
@@ -1355,8 +1359,9 @@ class Main(QMainWindow):
                   lambda recs: (self.status.showMessage(f"Saved {len(recs)} figures to {p.outdir / 'figures'}", 8000), self.update_nav()))
 
     def _resolve(self, a):
-        sk = self.p.params["data"].get("sample_key"); gb = self.p.params["markers"].get("groupby") or "leiden"
-        return {k: (sk or "leiden") if v == "@sample" else gb if v == "@groupby" else v for k, v in a.items()}
+        ck = clusters_key(self.p.adata)
+        sk = self.p.params["data"].get("sample_key"); gb = self.p.params["markers"].get("groupby") or ck
+        return {k: (sk or ck) if v == "@sample" else gb if v == "@groupby" else ck if v == "@clusters" else v for k, v in a.items()}
 
     def _result_extra(self, cv, key, d):
         import pandas as pd
@@ -1375,7 +1380,7 @@ class Main(QMainWindow):
         elif key == "reduce":
             cv.addWidget(dim(f"Suggested {d.get('suggested_pcs')} PCs, using {d.get('n_pcs')}. Set “PCs to use” and run again to change it."))
         elif key == "markers":
-            gb = d.get("groupby", "leiden")
+            gb = d.get("groupby", clusters_key(self.p.adata))
             f = self.p.outdir / "tables" / f"markers_{gb}.csv"
             if f.exists():
                 from ..steps.cluster import top_table
@@ -1452,7 +1457,7 @@ class Main(QMainWindow):
         c, cv = card("Cluster labels", "Type a name for each cluster, paste a column from Excel (Ctrl/Cmd+V into the Label column), or import a "
                                        "cluster,cell_type CSV/TSV (for example ursoTYPE's result). Clusters left empty keep their number.")
         row = QHBoxLayout()
-        gb = QComboBox(); gb.addItems(self.obs_cols()); gb.setCurrentText(p.params["markers"].get("groupby") or "leiden")
+        gb = QComboBox(); gb.addItems(self.obs_cols()); gb.setCurrentText(p.params["markers"].get("groupby") or clusters_key(p.adata))
         col = QComboBox(); col.setEditable(True); col.addItems(list(p.labels) or ["cell_type"]); col.setCurrentText(list(p.labels)[-1] if p.labels else "cell_type")
         row.addWidget(QLabel("Clusters column")); row.addWidget(gb); row.addWidget(QLabel("Save labels as")); row.addWidget(col, 1); cv.addLayout(row)
         tw = QTableWidget(); tw.setColumnCount(4); tw.setHorizontalHeaderLabels(["Cluster", "Cells", "Label", "Top markers"]); tw.verticalHeader().hide()
@@ -1535,7 +1540,9 @@ class Main(QMainWindow):
         kinds = [k for k in S.PLOT_KINDS if k["after"] == "data" or p.status().get(k["after"], {}).get("done")]
         kind, args = getattr(self, "studio_plot", (None, {}))
         if kind not in [k["key"] for k in kinds]:
-            kind, args = ("embedding", {"basis": "X_umap", "color": "leiden"}) if "X_umap" in p.adata.obsm else (kinds[0]["key"], {})
+            kind, args = ("embedding", {"basis": "X_umap", "color": clusters_key(p.adata)}) if "X_umap" in p.adata.obsm else (kinds[0]["key"], {})
+        if args.get("color") == "leiden" and clusters_key(p.adata) != "leiden":
+            args = dict(args, color=clusters_key(p.adata))
         if args.get("color") == "leiden" and "leiden" not in p.adata.obs:   # not clustered yet
             sk = p.params["data"].get("sample_key"); args = {k: v for k, v in args.items() if k != "color"} | ({"color": sk} if sk else {})
         self.studio_plot = (kind, args)
@@ -1612,7 +1619,7 @@ class Main(QMainWindow):
             if n == "basis":
                 w = QComboBox(); w.addItems(p.bases()); w.setCurrentText(args.get("basis", "X_umap")); w.currentTextChanged.connect(self._args_changed); add("Embedding", "basis", w)
             if n == "color":
-                w = QComboBox(); w.setEditable(True); w.addItems(self.obs_cols(False)); w.setCurrentText(args.get("color", sk if kind == "integration" else "leiden") or "")
+                w = QComboBox(); w.setEditable(True); w.addItems(self.obs_cols(False)); w.setCurrentText(args.get("color", sk if kind == "integration" else clusters_key(p.adata)) or "")
                 w.currentTextChanged.connect(self._args_changed); add("Color by (column or gene)", "color", w)
                 w2 = QLineEdit(",".join(args.get("groups", []))); w2.editingFinished.connect(self._args_changed); add("Highlight only these groups (comma separated)", "groups", w2)
             if n in ("genes", "genes_or_top"):
@@ -1624,7 +1631,7 @@ class Main(QMainWindow):
                 w = QSpinBox(); w.setRange(1, 50); w.setValue(args.get("n_genes", 10 if kind == "marker_table" else 3)); w.valueChanged.connect(self._args_changed)
                 add("Genes per group", "n_genes", w)
             if n == "groupby":
-                w = QComboBox(); w.addItems(([""] if kind.startswith("qc") else []) + self.obs_cols()); w.setCurrentText(args.get("groupby", sk if kind.startswith("qc") else "leiden") or "")
+                w = QComboBox(); w.addItems(([""] if kind.startswith("qc") else []) + self.obs_cols()); w.setCurrentText(args.get("groupby", sk if kind.startswith("qc") else clusters_key(p.adata)) or "")
                 w.currentTextChanged.connect(self._args_changed); add("Group by", "groupby", w)
             if n == "split":
                 w = QComboBox(); w.addItems([""] + self.obs_cols()); w.setCurrentText(args.get("split", sk if kind == "composition" else "") or "")
@@ -1795,7 +1802,7 @@ class Main(QMainWindow):
                   dict(key="title_slide", label="Title slide", type="bool", default=True), dict(key="summary_slide", label="Data summary", type="bool", default=True),
                   dict(key="params_slide", label="Settings slide", type="bool", default=True), dict(key="captions", label="Captions under figures", type="bool", default=True),
                   dict(key="marker_slides", label="Marker table slides (at the end)", type="bool", default=True),
-                  dict(key="marker_groupby", label="Markers of", type="obs", default=p.params["markers"].get("groupby") or "leiden"),
+                  dict(key="marker_groupby", label="Markers of", type="obs", default=p.params["markers"].get("groupby") or clusters_key(p.adata)),
                   dict(key="marker_top", label="Genes per cluster", type="int", default=p.params["markers"].get("top_n", 10), min=1, max=30),
                   dict(key="clusters_per_slide", label="Clusters per slide", type="int", default=8, min=2, max=20),
                   dict(key="label_col", label="Show labels from", type="choice", default="", choices=[["", "(none)"]] + [[k, k] for k in p.labels])]
@@ -1846,7 +1853,7 @@ class Main(QMainWindow):
     # ------------------------------------------------------------ subset & recluster
     def _page_subset(self, v):
         p = self.p
-        if p.adata is None or "leiden" not in p.adata.obs:
+        if p.adata is None or clusters_key(p.adata) not in p.adata.obs:
             v.addWidget(dim("Run clustering first.")); return
         c, cv = card(f"You are in branch {p.branch}" if p.branch else "Branches",
                      "A branch is a subset of cells (for example all T cells) analysed again from normalization: new variable genes, PCA, integration "
@@ -1857,7 +1864,7 @@ class Main(QMainWindow):
             bt.clicked.connect(lambda _=False, b=b: self.switch_branch(b)); row.addWidget(bt)
         row.addStretch(1); cv.addLayout(row)
         if p.branch:
-            row = QHBoxLayout(); wc = QComboBox(); wc.addItems(self.obs_cols()); wc.setCurrentText(list(p.labels)[-1] if p.labels else "leiden")
+            row = QHBoxLayout(); wc = QComboBox(); wc.addItems(self.obs_cols()); wc.setCurrentText(list(p.labels)[-1] if p.labels else clusters_key(p.adata))
             wn = QLineEdit(); wn.setPlaceholderText("new column in the main project, e.g. cell_type_fine")
             wb = QPushButton("Write back to main project")
             def wback():
@@ -1869,7 +1876,7 @@ class Main(QMainWindow):
         v.addWidget(c)
         c, cv = card("New branch", S.SECTION_HELP["new_branch"])
         row = QHBoxLayout(); name = QLineEdit(); name.setPlaceholderText("e.g. T_cells"); gb = QComboBox(); gb.addItems(self.obs_cols())
-        gb.setCurrentText(list(p.labels)[-1] if p.labels else "leiden")
+        gb.setCurrentText(list(p.labels)[-1] if p.labels else clusters_key(p.adata))
         row.addWidget(QLabel("Name")); row.addWidget(name, 1); row.addWidget(QLabel("Pick groups from")); row.addWidget(gb, 1); cv.addLayout(row)
         lst = QListWidget(); lst.setMinimumHeight(220); lst.setStyleSheet("QListWidget::item { padding: 4px 2px; }"); cv.addWidget(lst)
 

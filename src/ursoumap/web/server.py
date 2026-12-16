@@ -11,6 +11,7 @@ from flask import Flask, jsonify, request, send_file, send_from_directory, abort
 
 from .. import schema as S, __version__
 from ..project import Project, JOBS, start_job, make_branch, write_back, LOCK
+from ..steps.cluster import clusters_key
 
 STATIC = Path(__file__).parent / "static"
 
@@ -207,7 +208,7 @@ def create_app(token: str | None = None) -> Flask:
     def embedding():
         """Coordinates for the lasso (subsampled to 40,000 points)."""
         p = P(); a = p.adata
-        basis = request.args.get("basis", "X_umap"); color = request.args.get("color", "leiden")
+        basis = request.args.get("basis", "X_umap"); color = request.args.get("color") or clusters_key(a)
         if a is None or basis not in a.obsm:
             return err("no embedding")
         n = a.n_obs; idx = np.arange(n)
@@ -225,7 +226,7 @@ def create_app(token: str | None = None) -> Flask:
 
     @app.get("/api/markers")
     def markers():
-        p = P(); gb = request.args.get("groupby") or p.params["markers"].get("groupby") or "leiden"
+        p = P(); gb = request.args.get("groupby") or p.params["markers"].get("groupby") or clusters_key(p.adata)
         f = p.outdir / "tables" / f"markers_{gb}.csv"
         if not f.exists():
             return jsonify(rows=[], top=[], groupby=gb)
@@ -246,7 +247,7 @@ def create_app(token: str | None = None) -> Flask:
         p = P()
         try:
             with LOCK:
-                col = p.set_labels(d.get("column") or "cell_type", d.get("groupby") or "leiden", d.get("map") or {})
+                col = p.set_labels(d.get("column") or "cell_type", d.get("groupby") or clusters_key(p.adata), d.get("map") or {})
         except Exception as e:
             return err(e)
         return jsonify(column=col, project=project_state(p))

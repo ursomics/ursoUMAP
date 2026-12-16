@@ -335,7 +335,7 @@ const PREVIEWS={   // every figure a step makes (each with Save figure / Edit)
   reduce:[['elbow',{}],['pca_loadings',{}],['embedding',{basis:'X_pca',color:'@sample'}],['embedding',{basis:'X_umap',color:'@sample'}]],
   cellcycle:[['cellcycle',{}]],
   integrate:[['scib',{},'wide'],['integration',{},'wide']],
-  cluster:[['sweep',{}],['clustree',{}],['embedding',{basis:'X_umap',color:'leiden'}],['composition',{groupby:'leiden',split:'@sample'}],['umap_grid',{},'wide']],
+  cluster:[['sweep',{}],['clustree',{}],['embedding',{basis:'X_umap',color:'@clusters'}],['composition',{groupby:'@clusters',split:'@sample'}],['umap_grid',{},'wide']],
   markers:[['dotplot',{groupby:'@groupby',n_genes:3},'wide'],['embedding',{basis:'X_umap',color:'@groupby'}],['heatmap',{groupby:'@groupby',n_genes:3}],['matrixplot',{groupby:'@groupby',n_genes:3}]],
 };
 function renderStep(m,s){
@@ -396,9 +396,11 @@ function extraResult(k,d){
   if(k==='cluster'&&$('#sweepT'))$$('#sweepT tr').slice(1).forEach(tr=>{tr.style.cursor='pointer';tr.onclick=()=>{const r=parseFloat(tr.cells[0].textContent);$('#f_cluster_resolution').value=r;runStep('cluster',readForm('cluster',ST.steps.find(x=>x.key==='cluster').fields))}});
   if(k==='markers')loadMarkers();
 }
-function resolveArgs(a){const o={};const sk=PJ.params.data.sample_key;for(const[k,v]of Object.entries(a)){if(v==='@sample')o[k]=sk||'leiden';else if(v==='@groupby')o[k]=PJ.params.markers.groupby||'leiden';else o[k]=v}return o}
+function CK(){const k=((PJ&&PJ.urso)||{}).cluster_key;return k&&(PJ.obs||[]).some(c=>c.name===k)?k:'leiden'}   // cluster column of the last clustering run
+const SWEEP_FIGS=['sweep','clustree','umap_grid'];   // only Leiden / Louvain make a resolution sweep
+function resolveArgs(a){const o={};const sk=PJ.params.data.sample_key;for(const[k,v]of Object.entries(a)){if(v==='@sample')o[k]=sk||CK();else if(v==='@groupby')o[k]=PJ.params.markers.groupby||CK();else if(v==='@clusters')o[k]=CK();else o[k]=v}return o}
 function previews(k){const box=$('#prev');if(!box)return;box.innerHTML='';
-  const figs=(PREVIEWS[k]||[]).map(([kind,a,wide])=>{const args=resolveArgs(a);['color','groupby','split'].forEach(x=>{if(args[x]&&!(PJ.obs||[]).some(c=>c.name===args[x]))delete args[x]});return [kind,args,wide]});
+  const figs=(PREVIEWS[k]||[]).filter(([kind])=>!(k==='cluster'&&SWEEP_FIGS.includes(kind)&&!(((PJ.urso||{}).resolutions)||[]).length)).map(([kind,a,wide])=>{const args=resolveArgs(a);['color','groupby','split'].forEach(x=>{if(args[x]&&!(PJ.obs||[]).some(c=>c.name===args[x]))delete args[x]});return [kind,args,wide]});
   if(figs.length>1){const bar=document.createElement('div');bar.className='row';bar.style.cssText='grid-column:1/-1;align-items:center';
     bar.innerHTML=`<span class="hint" style="flex:1">${figs.length} figures from this step. Click a figure to see it full size.</span><button class="btn sm" id="saveAll">Save all ${figs.length} figures</button>`;box.appendChild(bar);
     bar.querySelector('#saveAll').onclick=async()=>{let n=0;for(const [kind,args] of figs){const e=(PJ.preview_edits||{})[pvKey(k,kind,args)];try{await jpost('/api/plot/save',e?{kind,args:e.args,style:e.style}:{kind,args});n++}catch(e){toast(e.message,1)}}toast(`Saved ${n} figures to figures/`);await refresh()}}
@@ -520,13 +522,13 @@ function wireMeta(){
   $('#mFile').onchange=()=>{const fd=new FormData();fd.append('file',$('#mFile').files[0]);metaDo(null,fd)};
 }
 /* ------------------------------------------------------------------ markers + labels (step 9) */
-async function loadMarkers(){const gb=PJ.params.markers.groupby||'leiden';const r=await jget('/api/markers?groupby='+encodeURIComponent(gb));const box=$('#mkBox');if(!box||!r.columns.length)return;
+async function loadMarkers(){const gb=PJ.params.markers.groupby||CK();const r=await jget('/api/markers?groupby='+encodeURIComponent(gb));const box=$('#mkBox');if(!box||!r.columns.length)return;
   const rows=[];const n=Math.max(...r.columns.map(c=>r.top[c].length));for(let i=0;i<n;i++){const o={'#':i+1};r.columns.forEach(c=>o[c]=r.top[c][i]||'');rows.push(o)}
   box.innerHTML=`<p class="hint">Top ${n} markers per ${esc(gb)}. Full tables (CSV and TSV) are in <code>tables/</code>: <a href="/api/file?path=tables/markers_${encodeURIComponent(gb)}.csv">markers_${esc(gb)}.csv</a> · <a href="/api/file?path=tables/markers_${encodeURIComponent(gb)}.tsv">.tsv</a> · <a href="/api/file?path=tables/annotation_template_${encodeURIComponent(gb)}.csv">annotation_template_${esc(gb)}.csv</a></p>`+table(rows);
   MK=r}
 let MK=null;
 function labelsCard(){const cols=Object.keys(PJ.labels||{});return `<div class="card" id="labCard"><h2>Cluster labels</h2><p class="d">Type a name for each cluster, paste a column from Excel, or import a <code>cluster,cell_type</code> CSV/TSV (for example ursoTYPE's result). Clusters left empty keep their number. The labels become a cell metadata column you can color plots by.</p>
-  <div class="grid"><label class="f">Clusters column<select id="labGb">${obsOpts(PJ.params.markers.groupby||'leiden',true,false)}</select></label>
+  <div class="grid"><label class="f">Clusters column<select id="labGb">${obsOpts(PJ.params.markers.groupby||CK(),true,false)}</select></label>
   <label class="f">Save labels as column<input type="text" id="labCol" value="${esc(cols[cols.length-1]||'cell_type')}" list="labCols"><datalist id="labCols">${cols.map(c=>`<option>${esc(c)}</option>`).join('')}</datalist></label></div>
   <div class="row" style="margin-top:10px"><button class="btn" id="labImport">Import CSV/TSV/Excel…</button><input type="file" id="labFile" accept=".csv,.tsv,.txt,.xlsx" class="hide"><button class="btn" id="labPaste" title="Paste one label per line, in cluster order">Paste a column…</button><button class="btn" id="labClear">Clear</button><button class="btn" id="labExport">Export as CSV</button></div>
   <div class="tw" style="margin-top:10px;max-height:520px"><table class="lab" id="labT"></table></div>
@@ -561,6 +563,7 @@ function renderStudio(m){
   STYLE=STYLE||JSON.parse(JSON.stringify(PJ.style));
   const kinds=ST.plot_kinds.filter(k=>{const s=PJ.status[k.after];return k.after==='data'||(s&&s.done)});
   if(!kinds.some(k=>k.key===PLOT.kind))PLOT={kind:kinds[0].key,args:{}};
+  if(PLOT.args.color==='leiden'&&CK()!=='leiden')PLOT.args.color=CK();
   if(PLOT.args.color==='leiden'&&!(PJ.obs||[]).some(c=>c.name==='leiden')){const sk=PJ.params.data.sample_key;if(sk)PLOT.args.color=sk;else delete PLOT.args.color}   // not clustered yet
   const groups=[...new Set(ST.style_fields.map(f=>f.group))];
   m.innerHTML=`<div class="studio"><div class="ctl">
@@ -594,11 +597,11 @@ document.addEventListener('keydown',e=>{if(CUR!=='plots'||!(e.metaKey||e.ctrlKey
 function argForm(){const k=ST.plot_kinds.find(x=>x.key===PLOT.kind);const a=PLOT.args;let h='';const sk=PJ.params.data.sample_key;
   for(const n of k.needs){
     if(n==='basis')h+=`<label class="f">${ARG_FIELDS.basis}<select data-arg="basis">${(PJ.bases||[]).map(b=>`<option ${b===(a.basis||'X_umap')?'selected':''}>${b}</option>`).join('')}</select></label>`;
-    if(n==='color')h+=`<label class="f">${ARG_FIELDS.color}<input type="text" data-arg="color" list="obsList" value="${esc(a.color??(PLOT.kind==='integration'?sk||'':'leiden'))}"></label>
+    if(n==='color')h+=`<label class="f">${ARG_FIELDS.color}<input type="text" data-arg="color" list="obsList" value="${esc(a.color??(PLOT.kind==='integration'?sk||'':CK()))}"></label>
       <label class="f">${ARG_FIELDS.groups}<input type="text" data-arg="groups" value="${esc((a.groups||[]).join(','))}"></label>`;
     if(n==='genes'||n==='genes_or_top')h+=`<label class="f">${ARG_FIELDS[n]}<input type="text" data-arg="genes" list="geneList" value="${esc((a.genes||[]).join(', '))}" placeholder="e.g. CD3D, MS4A1, LYZ"></label>`;
     if(n==='genes_or_top')h+=`<label class="f">Top markers per group<input type="number" data-arg="n_genes" value="${a.n_genes||3}" min="1" max="50"></label>`;
-    if(n==='groupby')h+=`<label class="f">${ARG_FIELDS.groupby}<select data-arg="groupby">${obsOpts(a.groupby||(PLOT.kind.startsWith('qc')?sk:'leiden'),true,PLOT.kind.startsWith('qc'))}</select></label>`;
+    if(n==='groupby')h+=`<label class="f">${ARG_FIELDS.groupby}<select data-arg="groupby">${obsOpts(a.groupby||(PLOT.kind.startsWith('qc')?sk:CK()),true,PLOT.kind.startsWith('qc'))}</select></label>`;
     if(n==='split')h+=`<label class="f">${ARG_FIELDS.split}<select data-arg="split">${obsOpts(a.split||(PLOT.kind==='composition'?sk:''),true,true)}</select></label>`;
     if(n==='top_n'){const [lab,d]=(ST.top_n||{})[PLOT.kind]||['Number of genes',20];h+=`<label class="f">${esc(lab)}<input type="number" data-arg="n_genes" value="${a.n_genes||d}" min="1" max="100"></label>`}
     if(n==='stage'&&!(PJ.status.qc&&PJ.status.qc.done)){h+=`<p class="hint">Before / after filtering can be chosen once Quality control has run.</p>`;continue}
@@ -651,7 +654,7 @@ function gallery(box,selectable){const figs=PJ.figures||[];
 /* ------------------------------------------------------------------ report & export */
 function renderReport(m){
   if(REPORT_SEL===null)REPORT_SEL=(PJ.figures||[]).map(f=>f.id);
-  const gb=PJ.params.markers.groupby||'leiden',labs=Object.keys(PJ.labels||{});
+  const gb=PJ.params.markers.groupby||CK(),labs=Object.keys(PJ.labels||{});
   m.innerHTML=`<div class="card"><h2>Figures for the report</h2><p class="d">Tick the figures to include. Drag to change their order; the number shows the slide order. Each becomes one slide with its title and a caption of the settings that made it.</p>
    <div class="row" style="margin-bottom:10px"><button class="btn" id="stdFigs" title="QC, normalization, PCA, integration, clustering and marker figures with the project style">Make standard figures</button><button class="btn sm" id="selAll">Select all</button><button class="btn sm" id="selNone">Select none</button></div><div class="gal" id="rgal"></div></div>
   <div class="card"><h2>Report options</h2>${hlp('report_options')}<div class="fgrid">
@@ -690,8 +693,8 @@ function renderSubset(m){
   const br=PJ.branches||[];
   m.innerHTML=`<div class="card"><h2>${PJ.branch?`You are in branch <b>${esc(PJ.branch)}</b>`:'Branches'}</h2><p class="d">A branch is a subset of cells (for example all T cells) analysed again from normalization: new variable genes, PCA, integration and clustering. It lives in <code>branches/&lt;name&gt;</code> of the main project, with its own figures, tables and report.</p>
    <div class="row">${br.map(b=>`<button class="btn ${PJ.branch===b?'pri':''}" data-br="${esc(b)}">${esc(b)}</button>`).join('')}<button class="btn ${PJ.branch?'':'pri'}" data-br="">main project</button></div>
-   ${PJ.branch?`<div class="row" style="margin-top:12px"><label class="f" style="flex:1">Write this branch's labels back to the main project<select id="wbCol">${obsOpts(Object.keys(PJ.labels||{}).pop()||'leiden',true,false)}</select></label><label class="f" style="flex:1">as column<input type="text" id="wbNew" placeholder="e.g. cell_type_fine"></label><button class="btn" id="wbGo" style="align-self:end">Write back</button></div>`:''}</div>
-  <div class="card"><h2>New branch</h2>${hlp('new_branch')}<div class="grid"><label class="f">Name<input type="text" id="sbName" placeholder="e.g. T_cells"></label><label class="f">Pick groups from<select id="sbGb">${obsOpts(Object.keys(PJ.labels||{}).pop()||'leiden',true,false)}</select></label></div>
+   ${PJ.branch?`<div class="row" style="margin-top:12px"><label class="f" style="flex:1">Write this branch's labels back to the main project<select id="wbCol">${obsOpts(Object.keys(PJ.labels||{}).pop()||CK(),true,false)}</select></label><label class="f" style="flex:1">as column<input type="text" id="wbNew" placeholder="e.g. cell_type_fine"></label><button class="btn" id="wbGo" style="align-self:end">Write back</button></div>`:''}</div>
+  <div class="card"><h2>New branch</h2>${hlp('new_branch')}<div class="grid"><label class="f">Name<input type="text" id="sbName" placeholder="e.g. T_cells"></label><label class="f">Pick groups from<select id="sbGb">${obsOpts(Object.keys(PJ.labels||{}).pop()||CK(),true,false)}</select></label></div>
    <div class="multi" id="sbGroups" style="margin-top:10px"></div>
    <details style="margin-top:10px"><summary>…or write a rule</summary><input type="text" id="sbQuery" placeholder="e.g. cell_type == 'T cells' and pct_counts_mt < 10"><div class="hint">Any pandas query on the cell metadata. Used instead of the ticked groups when filled in.</div></details>
    <details style="margin-top:10px" id="lassoBox"><summary>…or draw around cells (lasso)</summary><div class="hint">Drag around cells on the UMAP. Hold Shift to add another area. <span id="lassoN"></span> <button class="btn sm" id="lassoClear">Clear</button></div><canvas id="lasso" width="1000" height="560"></canvas></details>
