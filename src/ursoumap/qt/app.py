@@ -463,8 +463,8 @@ class Main(QMainWindow):
         self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(0); sv.addLayout(self.tool_box)
         from PySide6.QtWidgets import QMenu
         pr = QPushButton("Package report…"); scaled(pr, 0.9)
-        pr.setToolTip("<p style='white-space:normal;max-width:320px'>Word or PDF file in sessionInfo style: OS, Python and R versions, every package "
-                      "ursoUMAP uses with its version and installed status, and the methods and settings of this project.</p>")
+        pr.setToolTip("<p style='white-space:normal;max-width:320px'>Word or PDF file in sessionInfo style: OS, Python and R versions, the packages "
+                      "this analysis used with their versions, and the methods and settings of this project.</p>")
         pm_ = QMenu(pr)
         for txt, fmt in (("Word document (.docx)", "docx"), ("PDF (.pdf)", "pdf")):
             pm_.addAction(txt, lambda fmt=fmt: self.package_report(fmt))
@@ -957,7 +957,7 @@ class Main(QMainWindow):
 
     # ------------------------------------------------------------ step pages
     # ------------------------------------------------------------ package report (sessionInfo style)
-    def package_report(self, fmt, on_page=False):
+    def package_report(self, fmt, on_page=False, all_packages=False):
         from ..report.session import build
         p = self.p
 
@@ -970,7 +970,7 @@ class Main(QMainWindow):
             self.go(self.cur)
             if QMessageBox.question(self, "Package report", f"Saved:\n{out}\n\nOpen it now?") == QMessageBox.Yes:
                 QDesktopServices.openUrl(QUrl.fromLocalFile(out))
-        self.task(f"Package report (.{fmt})", lambda: build(p, fmt, log=self.bridge.line.emit), done)
+        self.task(f"Package report (.{fmt})", lambda: build(p, fmt, log=self.bridge.line.emit, only_used=not all_packages), done)
 
     # ------------------------------------------------------------ "Save after this step" (one file, <name>_latest.<ext>, overwritten each time)
     def _save_bar(self, key):
@@ -1781,11 +1781,13 @@ class Main(QMainWindow):
             l = QLabel("Reports: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in reps)); l.setOpenExternalLinks(True); cv.addWidget(l)
         c, cv = card("Package report", "A record of the software behind this analysis, in the style of R's sessionInfo(): operating system and platform, "
                                        "Python and R versions, every Python and R package ursoUMAP uses with its version and whether it is installed (and whether "
-                                       "this project used it), and the methods and settings of each step you ran. Handy for a methods section or for repeating the "
-                                       "analysis on another machine.")
+                                       "this project used it), and the methods and settings of each step you ran. It lists only the packages this analysis "
+                                       "actually used (from the steps and options you ran); tick the box below to list every package ursoUMAP can use instead. "
+                                       "Handy for a methods section or for repeating the analysis on another machine.")
+        pkg_all = QCheckBox("List every package ursoUMAP can use (installed or not), not only the ones this analysis used"); cv.addWidget(pkg_all)
         row = QHBoxLayout()
-        bd = primary("Package report (.docx)"); bd.setToolTip("Word document (needs python-docx)"); bd.clicked.connect(lambda: self.package_report("docx", True)); row.addWidget(bd)
-        bp = QPushButton("Package report (.pdf)"); bp.clicked.connect(lambda: self.package_report("pdf", True)); row.addWidget(bp)
+        bd = primary("Package report (.docx)"); bd.setToolTip("Word document (needs python-docx)"); bd.clicked.connect(lambda: self.package_report("docx", True, pkg_all.isChecked())); row.addWidget(bd)
+        bp = QPushButton("Package report (.pdf)"); bp.clicked.connect(lambda: self.package_report("pdf", True, pkg_all.isChecked())); row.addWidget(bp)
         self.pkg_out = QLabel(""); self.pkg_out.setOpenExternalLinks(True); row.addWidget(self.pkg_out, 1); cv.addLayout(row)
         prs = sorted([*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else []
         if prs:

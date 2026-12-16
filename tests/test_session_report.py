@@ -8,7 +8,7 @@ from ursoumap.report import session as SR
 
 
 def test_package_report_pdf_and_docx(project, tmp_path):
-    info = SR.collect(project)
+    info = SR.collect(project, only_used=False)
     names = {x["name"] for x in info["python"]}
     assert {"scanpy", "anndata", "harmonypy", "python-pptx", "python-docx"} <= names
     assert {x["name"] for x in info["r_packages"]} >= {"Seurat", "scDblFinder", "scran"}
@@ -18,6 +18,11 @@ def test_package_report_pdf_and_docx(project, tmp_path):
     assert keys[:3] == ["data", "qc", "doublets"] and "markers" in keys
     assert any("Leiden" in m["method"] for m in info["project"]["methods"] if m["key"] == "cluster")
     assert SR.session_text(info)[0].startswith("ursoUMAP ")
+    used = SR.collect(project)                                                       # default: only what this analysis used
+    assert used["only_used"] and all(x["used"] for x in used["python"] + used["r_packages"])
+    un = {x["name"] for x in used["python"]}
+    assert {"scanpy", "harmonypy"} <= un and "scvi-tools" not in un and "PySide6" not in un
+    assert used["r_packages"] == []                                                  # the fixture ran the Scanpy path only
     pdf = SR.build(project, "pdf", out=tmp_path / "r.pdf")
     assert open(pdf, "rb").read(4) == b"%PDF"
     pytest.importorskip("docx")

@@ -408,11 +408,12 @@ def create_app(token: str | None = None) -> Flask:
     def packages_report():
         """Package report (sessionInfo style): OS, Python, R, every package with its version, and this project's methods and settings."""
         from ..report.session import build
-        fmt = ((request.get_json() or {}).get("fmt") or "docx").lower()
+        d = request.get_json() or {}
+        fmt = (d.get("fmt") or "docx").lower(); only_used = not d.get("all")
         if fmt not in ("docx", "pdf"):
             return err("Format must be docx or pdf")
         p = P()
-        j = start_job(f"Package report (.{fmt})", lambda: build(p, fmt), p)
+        j = start_job(f"Package report (.{fmt})", lambda: build(p, fmt, only_used=only_used), p)
         return jsonify(job=j.id)
 
     @app.post("/api/export")

@@ -367,7 +367,8 @@ def used_packages(p):
     return py, r
 
 
-def collect(p=None, log=None):
+def collect(p=None, log=None, only_used=True):
+    """only_used: list only the packages this project's analysis used (when steps were run); otherwise every package ursoUMAP can use."""
     log = log or (lambda m: None)
     log("Package report: reading Python packages")
     m = machine_info(); py = python_packages()
@@ -387,7 +388,12 @@ def collect(p=None, log=None):
                     species=str(u.get("species") or p.params["data"].get("species") or ""), sample_key=p.params["data"].get("sample_key") or "",
                     labels=", ".join(f"{k} (from {v.get('groupby', '')})" for k, v in p.labels.items()), meta_ops=len(p.meta_ops),
                     branches=", ".join(p.branches), figures=len(p.figures), methods=project_methods(p))
-    return dict(machine=m, python=py, r=r, r_packages=rp, project=proj, generated=time.strftime("%Y-%m-%d %H:%M"), has_project=bool(p and p.done))
+    has = bool(p and p.done)
+    only = bool(only_used and has)
+    if only:
+        py = [x for x in py if x["used"]]; rp = [x for x in rp if x["used"]]
+    return dict(machine=m, python=py, r=r, r_packages=rp, project=proj, generated=time.strftime("%Y-%m-%d %H:%M"), has_project=has, only_used=only,
+                used_col=has and not only)
 
 
 def session_text(info):
@@ -409,23 +415,23 @@ def session_text(info):
         lines.append(f"LAPACK: {r['lapack']}")
     lines.append(f"Locale: {m['locale'] or '-'}    Time zone: {m['timezone']}")
     lines.append("")
-    lines.append("Python packages:")
+    lines.append("Python packages used in this analysis:" if info["only_used"] else "Python packages:")
     lines += textwrap.wrap("  ".join(f"{x['name']}_{x['version']}" for x in info["python"] if x["installed"]), 92, break_on_hyphens=False)
     if any(x["installed"] for x in info["r_packages"]):
         lines.append("")
-        lines.append("R packages:")
+        lines.append("R packages used in this analysis:" if info["only_used"] else "R packages:")
         lines += textwrap.wrap("  ".join(f"{x['name']}_{x['version']}" for x in info["r_packages"] if x["installed"]), 92, break_on_hyphens=False)
     return lines
 
 
-def _pkg_rows(lst, has_project):
+def _pkg_rows(lst, used_col):
     rows = []
     for x in lst:
         row = [x["name"], x["version"] if x["installed"] else "–", "installed" if x["installed"] else "not installed"]
-        if has_project:
+        if used_col:
             row.append("yes" if x.get("used") else "")
         rows.append(row + [x["what"]])
-    hdr = ["Package", "Version", "Status"] + (["Used here"] if has_project else []) + ["Used for"]
+    hdr = ["Package", "Version", "Status"] + (["Used here"] if used_col else []) + ["Used for"]
     return hdr, rows
 
 
@@ -455,14 +461,14 @@ def _project_rows(pr):
 
 
 # ---------------------------------------------------------------------------------------------------- writers
-def build(p=None, fmt="docx", out=None, log=None):
+def build(p=None, fmt="docx", out=None, log=None, only_used=True):
     fmt = fmt.lower().lstrip(".")
     if fmt not in ("docx", "pdf"):
         raise ValueError("Format must be docx or pdf")
     if fmt == "docx" and importlib.util.find_spec("docx") is None:
         raise RuntimeError("python-docx is not installed. Install it from the 'Packages in this machine' list, or choose PDF.")
     log = log or (p.log if p is not None else print)
-    info = collect(p, log)
+    info = collect(p, log, only_used)
     from ..project import slug
     name = slug(p.name) if p is not None else "ursoumap"
     if out is None:
@@ -473,6 +479,16 @@ def build(p=None, fmt="docx", out=None, log=None):
     (_docx if fmt == "docx" else _pdf)(info, out)
     log(f"Package report → {out}")
     return str(out)
+
+
+def _subtitle(info):
+    what = ("only the packages this analysis actually used" if info["only_used"] else
+            "every package ursoUMAP can use" + (", with the ones this analysis used marked" if info["has_project"] else ""))
+    return f"Generated {info['generated']} · sessionInfo-style record of the software behind this analysis · {what}"
+
+
+def _pkg_heading(info, lang):
+    return f"{lang} packages used in this analysis" if info["only_used"] else f"{lang} packages"
 
 
 def _title(info):
@@ -525,7 +541,7 @@ def _docx(info, out):
         return t
 
     p0 = doc.add_paragraph(); r = p0.add_run(_title(info)); r.bold = True; r.font.size = Pt(20)
-    p1 = doc.add_paragraph(); r = p1.add_run(f"Generated {info['generated']} · sessionInfo-style record of the software behind this analysis"); r.font.size = Pt(9.5); r.font.color.rgb = mute
+    p1 = doc.add_paragraph(); r = p1.add_run(_subtitle(info)); r.font.size = Pt(9.5); r.font.color.rgb = mute
 
     heading("Session info")
     para = doc.add_paragraph(); para.paragraph_format.space_after = Pt(0)
@@ -537,14 +553,17 @@ def _docx(info, out):
     heading("Machine")
     table(["Item", "Value"], _machine_rows(info), [4.2, 13.2], 9)
 
-    hp = info["has_project"]
+    hp = info["used_col"]
     w = [3.2, 2.4, 2.2, 1.6, 8.0] if hp else [3.4, 2.6, 2.4, 9.0]
-    heading("Python packages")
+    heading(_pkg_heading(info, "Python"))
     table(*_pkg_rows(info["python"], hp), w)
-    heading("R packages")
-    if not info["r"]["rscript"]:
-        doc.add_paragraph("R (Rscript) was not found on this machine, so no R package is available. The Seurat / R options need it.")
-    table(*_pkg_rows(info["r_packages"], hp), w)
+    heading(_pkg_heading(info, "R"))
+    if not info["r_packages"]:
+        doc.add_paragraph("No R package was used in this analysis.")
+    else:
+        if not info["r"]["rscript"]:
+            doc.add_paragraph("R (Rscript) was not found on this machine, so no R package is available. The Seurat / R options need it.")
+        table(*_pkg_rows(info["r_packages"], hp), w)
 
     pr = info["project"]
     heading("Methods and settings used in this project")
@@ -644,19 +663,22 @@ def _pdf(info, out):
 
     new_page()
     put(L, state["y"], _title(info), 18, DARK, True); state["y"] -= 0.36
-    para(f"Generated {info['generated']} · sessionInfo-style record of the software behind this analysis", 9, MUTE)
+    para(_subtitle(info), 9, MUTE)
     heading("Session info")
     for line in session_text(info):
         para(line, 7.5, DARK, gap=0, mono=True)
     heading("Machine")
     table(["Item", "Value"], _machine_rows(info), [0.24, 0.76], 8)
-    hp = info["has_project"]
+    hp = info["used_col"]
     fr = [0.17, 0.13, 0.13, 0.09, 0.48] if hp else [0.18, 0.14, 0.14, 0.54]
-    heading("Python packages"); table(*_pkg_rows(info["python"], hp), fr)
-    heading("R packages")
-    if not info["r"]["rscript"]:
-        para("R (Rscript) was not found on this machine, so no R package is available. The Seurat / R options need it.")
-    table(*_pkg_rows(info["r_packages"], hp), fr)
+    heading(_pkg_heading(info, "Python")); table(*_pkg_rows(info["python"], hp), fr)
+    heading(_pkg_heading(info, "R"))
+    if not info["r_packages"]:
+        para("No R package was used in this analysis.")
+    else:
+        if not info["r"]["rscript"]:
+            para("R (Rscript) was not found on this machine, so no R package is available. The Seurat / R options need it.")
+        table(*_pkg_rows(info["r_packages"], hp), fr)
     pr = info["project"]
     heading("Methods and settings used in this project")
     if not pr or not pr["methods"]:
