@@ -1945,10 +1945,10 @@ class Main(QMainWindow):
         bb.clicked.connect(lambda: build("pptx")); bw.clicked.connect(lambda: build("docx")); v.addWidget(c)
         from ..report import visible
         reps = sorted(visible([x for x in [*(p.outdir / "report").glob("*.pptx"), *(p.outdir / "report").glob("*.docx")]
-                               if not x.name.endswith("_packages.docx")])) if (p.outdir / "report").exists() else []
+                               if not x.name.endswith(("_packages.docx", "_methods.docx", "_methods.pptx"))])) if (p.outdir / "report").exists() else []
         if reps:
             l = QLabel("Reports: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in reps)); l.setOpenExternalLinks(True); cv.addWidget(l)
-        self._panels_card(v); self._panels_report_card(v)
+        self._panels_card(v); self._panels_report_card(v); self._methods_card(v)
         c, cv = card("Package report", "A record of the software behind this analysis, in the style of R's sessionInfo(): operating system and platform, "
                                        "Python and R versions, every Python and R package ursoUMAP uses with its version and whether it is installed (and whether "
                                        "this project used it), and the methods and settings of each step you ran. It lists only the packages this analysis "
@@ -2109,6 +2109,40 @@ class Main(QMainWindow):
             l.setWordWrap(True); cv.addWidget(l)
             eb = QPushButton("Edit legend, summary, key findings and results…"); eb.clicked.connect(lambda _=False, f=f: self._edit_write_up(f))
             hl = QHBoxLayout(); hl.addWidget(eb); hl.addStretch(1); cv.addLayout(hl)
+        v.addWidget(c)
+
+    def _methods_card(self, v):
+        """Methods: a manuscript Methods section written from the steps run, with package versions, tests and references."""
+        p = self.p
+        from ..report import methods as MT
+        from ..report import visible
+        c, cv = card("Methods", "A Methods section for your manuscript, written from the steps this project ran: quality control, ambient RNA "
+                                "and doublets, normalization and variable genes, PCA and embedding, cell cycle, integration, clustering, marker "
+                                "tests with their multiple-testing correction, and subsets, each with its parameters and the version of every "
+                                "Python and R package used (the same versions as the Package report), followed by the references. Methods only: "
+                                "no results or cell-type calls. Word uses Arial in black; PowerPoint puts one section per slide.")
+        if not p.done:
+            cv.addWidget(dim("Run at least one step first.")); v.addWidget(c); return
+        row = QHBoxLayout(); out = QLabel(""); out.setOpenExternalLinks(True)
+        link = lambda f: out.setText(f"<a href='{QUrl.fromLocalFile(f).toString()}'>Open {Path(f).name}</a>")
+        bd = primary("Methods (.docx)"); bd.setToolTip("Word document, Arial, black text")
+        bd.clicked.connect(lambda: self.task("Methods (.docx)", lambda: MT.build(p, "docx", log=self.bridge.line.emit), link))
+        bp = QPushButton("Methods (.pptx)"); bp.clicked.connect(lambda: self.task("Methods (.pptx)", lambda: MT.build(p, "pptx", log=self.bridge.line.emit), link))
+        bv = QPushButton("Preview text…")
+
+        def preview():
+            def show(t):
+                d = QDialog(self); d.setWindowTitle("Methods (preview)"); d.resize(760, 640); dl = QVBoxLayout(d)
+                te = QTextEdit(); te.setReadOnly(True); te.setPlainText(t); dl.addWidget(te)
+                bb = QDialogButtonBox(QDialogButtonBox.Close); bb.rejected.connect(d.reject); dl.addWidget(bb); d.exec()
+            self.task("Methods preview", lambda: MT.text(p, log=self.bridge.line.emit), show)
+        bv.clicked.connect(preview)
+        for b in (bd, bp, bv):
+            row.addWidget(b)
+        row.addWidget(out, 1); cv.addLayout(row)
+        ms = sorted(visible([*(p.outdir / "report").glob("*_methods.docx"), *(p.outdir / "report").glob("*_methods.pptx")])) if (p.outdir / "report").exists() else []
+        if ms:
+            l = QLabel("Earlier: " + " · ".join(f"<a href='{QUrl.fromLocalFile(str(r)).toString()}'>{r.name}</a>" for r in ms)); l.setOpenExternalLinks(True); cv.addWidget(l)
         v.addWidget(c)
 
     # ------------------------------------------------------------ subset & recluster

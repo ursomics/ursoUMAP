@@ -699,6 +699,10 @@ function renderReport(m){
    ${(PJ.reports||[]).length?`<p class="hint">Earlier reports: ${PJ.reports.map(r=>`<a href="/api/file?path=${encodeURIComponent(r)}">${esc(r.split('/').pop())}</a>`).join(' · ')}</p>`:''}</div>
   ${panelsCard()}
   ${panelsReportCard()}
+  <div class="card"><h2>Methods</h2><p class="d">A Methods section for your manuscript, written from the steps this project ran: quality control, ambient RNA and doublets, normalization and variable genes, PCA and embedding, cell cycle, integration, clustering, marker tests with their multiple-testing correction, and subsets, each with its parameters and the version of every Python and R package used (the same versions as the Package report), followed by the references. Methods only: no results or cell-type calls. Word uses Arial in black; PowerPoint puts one section per slide.</p>
+   ${Object.keys(PJ.done||{}).length?`<div class="runbar"><button class="btn pri" id="mtDocx" title="Word document, Arial, black text">Methods (.docx)</button><button class="btn" id="mtPptx">Methods (.pptx)</button><button class="btn" id="mtPrev">Preview text</button><span id="mtOut" class="out"></span></div>
+   <pre id="mtText" class="hint" style="display:none;white-space:pre-wrap;font-family:inherit;max-height:420px;overflow:auto;margin-top:10px"></pre>
+   ${(PJ.methods_reports||[]).length?`<p class="hint">Earlier: ${PJ.methods_reports.map(r=>`<a href="/api/file?path=${encodeURIComponent(r)}">${esc(r.split('/').pop())}</a>`).join(' · ')}</p>`:''}`:'<p class="hint">Run at least one step first.</p>'}</div>
   <div class="card"><h2>Package report</h2><p class="d">A record of the software behind this analysis, in the style of R's <code>sessionInfo()</code>: operating system and platform, Python and R versions, every Python and R package ursoUMAP uses with its version and whether it is installed (and whether this project used it), and the methods and settings of each step you ran. It lists only the packages this analysis actually used (from the steps and options you ran); tick the box below to list every package ursoUMAP can use instead. Handy for a methods section or for repeating the analysis on another machine.</p>
    <div class="fld"><label class="chk"><input type="checkbox" id="pkgAll">List every package ursoUMAP can use (installed or not), not only the ones this analysis used</label></div>
    <div class="runbar"><button class="btn pri" id="pkgDocx" title="Word document (needs python-docx)">Package report (.docx)</button><button class="btn" id="pkgPdf">Package report (.pdf)</button><span id="pkgOut" class="out"></span></div>
@@ -725,6 +729,11 @@ function renderReport(m){
       $('#tPrev').innerHTML=`<p style="margin:12px 0 6px"><b>${esc(t.replace('tables/',''))}</b> <span class="hint">${r.n_rows.toLocaleString()} rows × ${r.columns.length} columns${r.n_rows>r.rows.length?` · first ${r.rows.length} shown`:''} · <a href="/api/file?path=${encodeURIComponent(t)}">Open file</a></span></p>
         <div class="tw" style="max-height:420px;overflow:auto"><table class="t"><tr>${r.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${r.rows.map(x=>`<tr>${x.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table></div>`;
       $('#tPrev').scrollIntoView({block:'nearest'})}catch(e){toast(e.message,1)}});
+  const mtRep=async fmt=>{try{const r=await jpost('/api/methods',{fmt});follow(r.job,j=>{if(j.status!=='done'||!j.result)return;const rel=j.result.replace(PJ.outdir+'/','');
+    $('#mtOut').innerHTML=`<a href="/api/file?path=${encodeURIComponent(rel)}">Download ${esc(rel.split('/').pop())}</a>`;toast('Methods saved: '+rel)})}catch(e){toast(e.message,1)}};
+  if($('#mtDocx')){$('#mtDocx').onclick=()=>mtRep('docx');$('#mtPptx').onclick=()=>mtRep('pptx');
+    $('#mtPrev').onclick=async()=>{const b=$('#mtText');if(b.style.display!=='none'){b.style.display='none';return}b.style.display='block';b.textContent='Writing…';
+      try{b.textContent=(await jget('/api/methods_text')).text}catch(e){b.textContent='';b.style.display='none';toast(e.message,1)}}}
   $('#pkgDocx').onclick=()=>pkgReport('docx','#pkgOut',$('#pkgAll').checked);$('#pkgPdf').onclick=()=>pkgReport('pdf','#pkgOut',$('#pkgAll').checked);
   $('#expH5').onclick=async()=>{const r=await jpost('/api/export',{rds:false});follow(r.job)};$('#expRds').onclick=async()=>{const r=await jpost('/api/export',{rds:true});follow(r.job)};
 }

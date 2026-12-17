@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ursoumap"
-version = "0.1.0"
+version = "0.1.1"
 description = "From a Scanpy .h5ad or Seurat .rds to QC'd, integrated, clustered and annotated single-cell data, with publication plots, a PPTX report, web UI and desktop app"
 readme = "README.md"
 requires-python = ">=3.10"

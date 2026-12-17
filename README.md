@@ -33,29 +33,31 @@ A desktop app, a web UI and a command line, laid out like [ursoDATA](https://git
 | **Every step 1–9** | Optional **Save after this step** checkbox with `.h5ad` or `.rds` (Seurat, via R): writes `<name>_latest.<ext>` in the output folder when the step finishes, overwriting the earlier copy. |
 | **10 Subset & recluster** | Pick clusters / cell types, write a rule, or lasso cells on the UMAP (web). A branch re-runs normalize → markers on those cells with its own figures and report; copy its labels back to the main project. |
 | **11 Plot studio** | 21 plot types (UMAP/embedding, feature, violin, dotplot, matrixplot, heatmap, QC, elbow, loadings, cell cycle, integration, scIB, sweep, clustree, composition, marker table …). DPI, size, font, point size, opacity, edges, outline, palette and per-cluster colours, colour map and limits, axes (arrows / full / frame / none), legend on the side or on the data, title, cell counts. PNG, PDF or SVG. |
-| **12 Report & export** | **Save all figures** (every step's figures, with Plot studio edits) in one click. **Multi-panel figures** (Figure 1 with panels A, B, C …) with an automatic title and legend “(A) … (B) …” from the real settings and numbers, as PNG / PDF and a Figures.pdf with one figure per page. Use your own **PowerPoint template** (.pptx / .potx). The same report as a **Word document** (.docx). Multi-panel figures are laid out for a journal (one final width of 89, 120 or 180 mm; panels in a row the same height; margins trimmed; each panel redrawn so its text prints at the chosen size; panel letters A/a with your font, size, weight, colour and position), each with an automatic, editable **Summary, Key findings and Results** paragraph that goes into the PowerPoint speaker notes and under the legend in Word; **All figures as one Word file** puts each figure on its own page. Reports use black Arial text. Pick and order saved figures; the PPTX has a title slide, data summary, settings, one slide per figure with its caption, and marker-table slides. Export `.h5ad` (and Seurat `.rds`). **Package report** (.docx or .pdf, sessionInfo style): OS, Python and R versions, the packages this analysis actually used with their versions (or every package, installed or not), and the methods and settings of each step (also from the sidebar's Packages panel). |
+| **12 Report & export** | **Save all figures** (every step's figures, with Plot studio edits) in one click. **Multi-panel figures** (Figure 1 with panels A, B, C …) with an automatic title and legend “(A) … (B) …” from the real settings and numbers, as PNG / PDF and a Figures.pdf with one figure per page. Use your own **PowerPoint template** (.pptx / .potx). The same report as a **Word document** (.docx). Multi-panel figures are laid out for a journal (one final width of 89, 120 or 180 mm; panels in a row the same height; margins trimmed; each panel redrawn so its text prints at the chosen size; panel letters A/a with your font, size, weight, colour and position), each with an automatic, editable **Summary, Key findings and Results** paragraph that goes into the PowerPoint speaker notes and under the legend in Word; **All figures as one Word file** puts each figure on its own page. Reports use black Arial text. Pick and order saved figures; the PPTX has a title slide, data summary, settings, one slide per figure with its caption, and marker-table slides. Export `.h5ad` (and Seurat `.rds`). **Methods** (.docx in black Arial, or .pptx): a manuscript Methods section written from the steps you ran, with each package's version, the statistical tests and multiple-testing correction, and the references. **Package report** (.docx or .pdf, sessionInfo style): OS, Python and R versions, the packages this analysis actually used with their versions (or every package, installed or not), and the methods and settings of each step (also from the sidebar's Packages panel). |
 
 Each step saves a checkpoint, so you can go back, change a setting and re-run from there; later steps are marked out of date.
 
-## Download the app (no Python needed)
+## Download
 
-Ready-to-run apps are on the [Releases page](https://github.com/ursomics/ursoUMAP/releases/latest):
+**Version 0.1.1**, direct downloads (all versions are on the [Releases](https://github.com/ursomics/ursoUMAP/releases) page, under **Assets**):
 
-| System | File | Notes |
+| System | Download | Notes |
 |---|---|---|
-| macOS (Apple Silicon) | `ursoUMAP-<version>-arm64.dmg` | Signed and notarized: open the dmg, drag ursoUMAP to Applications, open it. |
-| Windows 10/11 (64-bit) | `ursoUMAP-Setup-<version>.exe` | Installer. Not code-signed yet: see the SmartScreen note below. |
-| Linux (x86_64) | `ursoUMAP-<version>-x86_64.AppImage` | `chmod +x ursoUMAP-*.AppImage` then `./ursoUMAP-*.AppImage`. |
+| macOS, Apple Silicon (M1 and later) | [ursoUMAP-0.1.1-arm64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-arm64.dmg) | Open the dmg and drag ursoUMAP to Applications. Signed and notarized by Apple. |
+| macOS, Intel | [ursoUMAP-0.1.1-x86_64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.dmg) | As above. |
+| Windows 10/11 | [ursoUMAP-Setup-0.1.1.exe](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-Setup-0.1.1.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
+| Linux (x86_64) | [ursoUMAP-0.1.1-x86_64.AppImage](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.AppImage) | `chmod +x ursoUMAP-0.1.1-x86_64.AppImage`, then double-click it. |
+
+The apps contain everything for the Scanpy path, with no Python or conda needed. R/Seurat and scVI/scANVI are installed separately: use the [conda install](#install-from-source-conda-or-pip) for scVI, and see the [manual, section 2.5](docs/MANUAL.md#25-r-and-seurat) for R.
 
 **Good to know before you download:**
 
-* **The full desktop app, Scanpy path complete.** QC, Scrublet doublets, normalization, PCA / UMAP / PaCMAP / TriMAP, cell cycle, Harmony, Scanorama, BBKNN, the scIB benchmark, every clustering method, markers, labels, Subset & recluster, Plot studio and every report (PowerPoint, Word, PDF, multi-panel figures, package report) work out of the box. *Help → Open web UI* starts the web UI from the app.
-* **Large download** (about 320 MB for macOS, similar for Windows and Linux; about 800 MB once installed), because Python, Qt and the analysis libraries are inside.
+* **The full desktop app, Scanpy path complete.** QC, Scrublet doublets, normalization, PCA / UMAP / PaCMAP / TriMAP, cell cycle, Harmony, Scanorama, BBKNN, the scIB benchmark, every clustering method, markers, labels, Subset & recluster, Plot studio and every report (PowerPoint, Word, PDF, multi-panel figures, Methods, package report) work out of the box. *Help → Open web UI* starts the web UI from the app.
+* **Large download** (250 to 400 MB depending on the system; about 800 MB once installed), because Python, Qt and the analysis libraries are inside.
 * **R is not included.** The Seurat engine, reading and writing `.rds`, scDblFinder, SoupX, decontX, scran, FastMNN, Seurat RPCA / CCA and Harmony (R) need [R](https://cran.r-project.org) with Seurat and those packages installed separately (see the [manual, section 2.5](docs/MANUAL.md#25-r-and-seurat)). The app finds `Rscript` on your PATH or in the usual install folders; set `URSO_RSCRIPT` to point it elsewhere. Until R is found, those options say that R is missing.
 * **scVI / scANVI are not included** (PyTorch alone is over 1 GB). Use the conda install below for them.
 * **Windows SmartScreen:** the installer is not signed yet, so Windows may say *"Windows protected your PC"*. Click **More info → Run anyway**.
 * **Linux:** the AppImage needs FUSE 2 (`sudo apt install libfuse2` on Ubuntu 22.04+; on 24.04 the package is `libfuse2t64`) and a desktop session. It is built on Ubuntu 22.04, so it runs on that and newer distributions.
-* **Intel Macs:** use the conda install below for now.
 
 ## Install from source (conda or pip)
 
@@ -129,6 +131,7 @@ results/
   tables/                      qc_*, scib_benchmark, cluster_sweep, markers_<group>.csv/.tsv, annotation_template_<group>.csv/.tsv, labels_<col>.csv
   figures/                     saved figures (PNG / PDF / SVG)
   report/<name>_report.pptx    PPTX report
+  report/<name>_methods.docx   Methods section (or .pptx)
   report/<name>_packages.docx  package report (or .pdf)
   <name>_latest.h5ad / .rds    "Save after this step" copy (one file, overwritten each time)
   branches/<name>/             subset & recluster projects (same layout)

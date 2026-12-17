@@ -1,6 +1,6 @@
 ; Inno Setup script for ursoUMAP (called by build.ps1 with /DAppVersion and /DSrcDir)
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.1"
 #endif
 [Setup]
 AppId={{3B9D51E2-7C4A-4F0B-A86E-2D5C91F7E4A8}

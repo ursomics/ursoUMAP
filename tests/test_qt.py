@@ -21,3 +21,15 @@ def test_pages_build(project):
         while time.time() - t < 0.3:
             qa.processEvents()
     assert m.nav.count() + m.nav_tools.count() == len(A.PAGES) == 12 and m.nav.count() == 9
+
+
+def test_report_page_has_methods_card(project):
+    from PySide6.QtWidgets import QApplication, QPushButton
+    from ursoumap.qt import app as A
+    qa = QApplication.instance() or QApplication([])
+    m = A.Main()
+    m.p = m.root = project
+    m.go("report"); qa.processEvents()
+    names = [b.text() for b in m.findChildren(QPushButton)]
+    assert "Methods (.docx)" in names and "Methods (.pptx)" in names
+    assert names.index("Methods (.docx)") < names.index("Package report (.docx)")

@@ -81,10 +81,11 @@ def create_app(token: str | None = None) -> Flask:
                     obs=p.obs_columns(), bases=p.bases(), layers=list(a.layers) if a is not None else [],
                     tables=_vis(str(x.relative_to(p.outdir)) for x in (p.outdir / "tables").glob("*") if x.is_file()) if (p.outdir / "tables").exists() else [],
                     reports=_vis(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*.pptx"), *(p.outdir / "report").glob("*.docx")]
-                                 if not x.name.endswith("_packages.docx")) if (p.outdir / "report").exists() else [],
+                                 if not x.name.endswith(("_packages.docx", "_methods.docx", "_methods.pptx"))) if (p.outdir / "report").exists() else [],
                     report_defaults=_rdefaults(p),
                     templates=_templates(p), figures_pdf=(p.outdir / "figures" / "Figures.pdf").exists(),
                     exports=_vis(str(x.relative_to(p.outdir)) for x in [*p.outdir.glob("*_final.*"), *p.outdir.glob("*_latest.h5ad"), *p.outdir.glob("*_latest.rds")]) if p.outdir.exists() else [],
+                    methods_reports=_vis(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*_methods.docx"), *(p.outdir / "report").glob("*_methods.pptx")]) if (p.outdir / "report").exists() else [],
                     pkg_reports=_vis(str(x.relative_to(p.outdir)) for x in [*(p.outdir / "report").glob("*_packages.docx"), *(p.outdir / "report").glob("*_packages.pdf")]) if (p.outdir / "report").exists() else [],
                     urso=_clean(dict(a.uns.get("urso", {}))) if a is not None else {})
 
@@ -556,6 +557,23 @@ def create_app(token: str | None = None) -> Flask:
         p = P()
         j = start_job(f"Package report (.{fmt})", lambda: build(p, fmt, only_used=only_used), p)
         return jsonify(job=j.id)
+
+    @app.post("/api/methods")
+    def methods_report():
+        """Methods section for a manuscript (.docx or .pptx), written from the steps run, with package versions, tests and references."""
+        from ..report.methods import build
+        fmt = ((request.get_json() or {}).get("fmt") or "docx").lower()
+        if fmt not in ("docx", "pptx"):
+            return err("Format must be docx or pptx")
+        p = P()
+        j = start_job(f"Methods (.{fmt})", lambda: build(p, fmt), p)
+        return jsonify(job=j.id)
+
+    @app.get("/api/methods_text")
+    def methods_text():
+        """The Methods as plain text, for the preview on the Report page."""
+        from ..report.methods import text
+        return jsonify(text=text(P()))
 
     @app.post("/api/save_as")
     def save_as():

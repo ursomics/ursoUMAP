@@ -48,22 +48,22 @@ The desktop app and the web UI have the same pages and the same features, so eve
 
 ### 2.0 Download the app (no Python needed)
 
-The quickest way to start is the ready-made app from the [Releases page](https://github.com/ursomics/ursoUMAP/releases/latest). It is the complete desktop app with Python and every Scanpy-path tool inside, so you do not need conda.
+The quickest way to start is the ready-made app. Version 0.1.1 downloads are linked below; all versions are on the [Releases page](https://github.com/ursomics/ursoUMAP/releases). It is the complete desktop app with Python and every Scanpy-path tool inside, so you do not need conda.
 
 | System | File | How to install |
 |---|---|---|
-| macOS (Apple Silicon) | `ursoUMAP-<version>-arm64.dmg` | Open the dmg and drag **ursoUMAP** onto **Applications**. The app is signed and notarized by Apple, so it opens without warnings. |
-| Windows 10/11 (64-bit) | `ursoUMAP-Setup-<version>.exe` | Run the installer. It is not code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*: click **More info**, then **Run anyway**. |
-| Linux (x86_64) | `ursoUMAP-<version>-x86_64.AppImage` | Make it executable (`chmod +x ursoUMAP-*.AppImage`) and run it. Needs FUSE 2 (`sudo apt install libfuse2`; `libfuse2t64` on Ubuntu 24.04). Built on Ubuntu 22.04, so it runs there and on newer systems. |
+| macOS, Apple Silicon (M1 and later) | [ursoUMAP-0.1.1-arm64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-arm64.dmg) | Open the dmg and drag **ursoUMAP** onto **Applications**. The app is signed and notarized by Apple, so it opens without warnings. |
+| macOS, Intel | [ursoUMAP-0.1.1-x86_64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.dmg) | As above. |
+| Windows 10/11 (64-bit) | [ursoUMAP-Setup-0.1.1.exe](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-Setup-0.1.1.exe) | Run the installer. It is not code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*: click **More info**, then **Run anyway**. |
+| Linux (x86_64) | [ursoUMAP-0.1.1-x86_64.AppImage](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.AppImage) | Make it executable (`chmod +x ursoUMAP-*.AppImage`) and run it. Needs FUSE 2 (`sudo apt install libfuse2`; `libfuse2t64` on Ubuntu 24.04). Built on Ubuntu 22.04, so it runs there and on newer systems. |
 
 What is and is not inside:
 
 * **Included and working out of the box:** every step on the Scanpy path (QC, Scrublet, normalization and HVGs, PCA / UMAP / PaCMAP / TriMAP, cell cycle, Harmony, Scanorama, BBKNN, the scIB benchmark, Leiden / Louvain / k-means / hierarchical / HDBSCAN, markers and labels), Subset & recluster, Plot studio, every report and export to `.h5ad`. *Help → Open web UI in browser* starts the web UI from the app.
-* **Size:** the download is about 320 MB for macOS, similar for Windows and Linux; about 800 MB once installed, because Python, Qt and the analysis libraries are inside.
+* **Size:** the download is 250 to 400 MB depending on the system; about 800 MB once installed, because Python, Qt and the analysis libraries are inside.
 * **R is not included.** The Seurat engine, `.rds` files, scDblFinder, SoupX, decontX, scran, FastMNN, Seurat RPCA / CCA and Harmony (R) need R installed separately (section 2.5). The app looks for `Rscript` on your PATH and in the usual folders; set `URSO_RSCRIPT` if R is somewhere else. Until R is found, those options say so.
 * **scVI and scANVI are not included** (PyTorch is too large to bundle). Install from source (section 2.3) for those.
 * **Install buttons** in *Packages in this machine* are for the conda installation; in the app, install R packages from R itself.
-* **Intel Macs:** use the conda installation (section 2.3) for now.
 
 ### 2.1 What you need (installing from source)
 
@@ -230,6 +230,7 @@ results/
                                annotation_template_<group>.csv/.tsv, labels_<col>.csv
   figures/                     saved figures (PNG / PDF / SVG), multi-panel figures, Figures.pdf/.docx/.pptx
   report/<name>_report.pptx    PowerPoint report (and .docx)
+  report/<name>_methods.docx   Methods section (or .pptx)
   report/<name>_packages.docx  package report (or .pdf)
   <name>_latest.h5ad / .rds    "Save after this step" copy (one file, overwritten each time)
   branches/<name>/             Subset & recluster projects (same layout)
@@ -302,7 +303,7 @@ If you change a setting of a step that already ran, that step and all later ones
 
 Every step page has a **Save after this step** checkbox with a choice of `.h5ad` or `.rds` (Seurat, via R). When the step finishes, ursoUMAP writes `<name>_latest.h5ad` (or `.rds`) in the output folder. It is one file, overwritten each time, so you always have the newest data in a form other tools can read.
 
-For a final, named copy use **Export** on the Report & export page (section 15.7).
+For a final, named copy use **Export** on the Report & export page (section 15.8).
 
 ---
 
@@ -584,9 +585,10 @@ The Report & export page is laid out in the order you usually work:
 2. **Report options**
 3. **Multi-panel figures** (Figure 1, 2, …)
 4. **Multi-panel report** (Word, PowerPoint, PDF)
-5. **Package report**
-6. **Export**
-7. **Tables**
+5. **Methods**
+6. **Package report**
+7. **Export**
+8. **Tables**
 
 ### 15.1 Figures for the report
 
@@ -654,15 +656,34 @@ This card builds a manuscript-style document from all multi-panel figures:
 
 The Summary, Key findings and Results are written automatically from this project's numbers and settings (results only; no cell-type calls). Click **Edit legend, summary, key findings and results…** under any figure to change them before building. Your edits are kept.
 
-### 15.5 Package report
+### 15.5 Methods
+
+This card writes the **Methods section of a manuscript** from the steps your project actually ran, so you do not have to type it yourself. For each step it says what was done, with which package and which settings, in the past tense used in papers:
+
+* data input (number of cells, genes and samples), quality control (MAD or fixed thresholds), ambient RNA and doublets, normalization and highly variable genes, PCA, neighbor graph and 2-D embedding, cell-cycle scoring, batch integration and the scIB benchmark, clustering (with the resolution sweep and how the resolution was chosen), and marker genes;
+* the **statistical tests** and their **multiple-testing correction** (for example a two-sided Wilcoxon rank-sum test with Benjamini–Hochberg adjusted p-values, or Bonferroni for Seurat), the marker thresholds and the random seeds;
+* **subsets**: in a subset, a paragraph says which cells were taken and which steps were run again; in the main project, a paragraph lists the subsets;
+* the **version of every Python and R package** that was used, taken from this machine (the same versions as the Package report, section 15.6), and a numbered **reference list** of the papers cited.
+
+It describes methods only: no results beyond cell and gene counts, and no cell-type calls.
+
+| Button | What you get |
+|---|---|
+| **Methods (.docx)** | A Word file, `report/<name>_methods.docx`: Arial, all text black, no shading, ready to paste into your manuscript. |
+| **Methods (.pptx)** | A PowerPoint file, `report/<name>_methods.pptx`: a title slide, one slide per section (long sections continue on the next slide) and the references, in black Arial. |
+| **Preview text** | Shows the text on the page first, so you can check it before saving. |
+
+Re-run a step with different settings and build the Methods again: the text always follows the last run of each step. Read it through and adjust the wording for your journal before you submit.
+
+### 15.6 Package report
 
 A Word or PDF file in R `sessionInfo()` style: operating system, Python and R versions, the packages this analysis actually used with their versions (or every package, installed or not), and the methods and settings of each step. Use it for the Methods section of a paper. It is also available from the sidebar (**Package report**).
 
-### 15.6 PowerPoint templates
+### 15.7 PowerPoint templates
 
 Add your lab or company template with **Add a template…** (`.pptx` or `.potx`). ursoUMAP uses its title layout for the title slide and its content layout for figure slides, so fonts, colours and logos come from your template. Templates are stored in the project and listed in the template menu.
 
-### 15.7 Export
+### 15.8 Export
 
 Writes `<name>_final.h5ad` and, if ticked, `<name>_final.rds` (a Seurat object, via R) with every result: QC metrics, doublet scores, phases, embeddings, clusters, labels and raw counts in `layers['counts']`.
 
@@ -670,7 +691,7 @@ Writes `<name>_final.h5ad` and, if ticked, `<name>_final.rds` (a Seurat object, 
 um export results --rds
 ```
 
-### 15.8 Tables
+### 15.9 Tables
 
 ![Tables](images/manual-report-tables.png)
 
@@ -712,7 +733,7 @@ When you are in a subset, the top card has **Save this subset as**. It writes th
 | `.rds` | A Seurat object made through R, so it needs R with Seurat installed (see section 2.5). `.h5ad` needs nothing extra. |
 | Saving again | Using the same name overwrites that file; use a new name to keep both. |
 
-This is different from **Save after this step** (section 6.3), which always writes `<name>_latest` after a step, and from **Export** (section 15.7), which writes `<name>_final` for the project you are in. *Save this subset as* lets you choose the name and save at any time.
+This is different from **Save after this step** (section 6.3), which always writes `<name>_latest` after a step, and from **Export** (section 15.8), which writes `<name>_final` for the project you are in. *Save this subset as* lets you choose the name and save at any time.
 
 From Python (this works for the main project too):
 
@@ -900,7 +921,7 @@ Yes. Open the `.rds`; with *Use results already in the file* on, its UMAP, clust
 In `figures/` of the project folder. Multi-panel figures, `Figures.pdf`, `Figures.docx` and `Figures.pptx` are there too.
 
 **What should I write in the Methods?**
-Build the **Package report**: it lists the versions and the settings of every step. Cite the methods you used (section 21).
+Build the **Methods** (section 15.5): it writes the Methods section with the package versions, tests and references. The **Package report** lists the versions and the settings of every step. Cite the methods you used (section 21).
 
 **Is my data sent anywhere?**
 No. Everything runs on your computer. The web UI listens only on `127.0.0.1` unless you change `--host`.
