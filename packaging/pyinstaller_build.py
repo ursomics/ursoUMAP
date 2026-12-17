@@ -2,7 +2,7 @@
 
     python packaging/pyinstaller_build.py            -> dist/app/ursoUMAP(.app)
 Run it from the environment that has ursoumap, PySide6 and scib-metrics installed: everything is bundled.
-Platform scripts call this, then sign / make the installer:  macos/build_app.sh, windows/build.ps1, linux/build_appimage.sh
+Platform scripts call this, then sign / make the installer:  macos/build_app.sh, windows/build.ps1, linux/build_linux.sh
 scVI / scANVI (PyTorch) and R / Seurat are not bundled (size); the app still finds a separately installed R.
 """
 import subprocess

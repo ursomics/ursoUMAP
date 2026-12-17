@@ -1,4 +1,4 @@
-# Builds the ursoUMAP desktop app for macOS (Apple Silicon + Intel), Windows and Linux.
+# Builds the ursoUMAP desktop app for macOS (Apple Silicon + Intel), Windows and Linux (AppImage, .tar.gz, .deb).
 # - Push a tag like v0.1.0  -> builds everything and attaches it to a draft GitHub Release.
 # - Actions tab -> "Build desktop apps" -> Run workflow  -> builds everything as downloadable artifacts.
 # The signed + notarized macOS dmg is built on a Mac (packaging/macos/build_app.sh) and added to the Release by hand.
@@ -139,19 +139,32 @@ jobs:
           python-version: "3.12"
       - name: Qt runtime libraries
         run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libfuse2
-      - name: Build AppImage
+      - name: Build AppImage, .tar.gz and .deb
         env:
           PYTHON: python
-        run: bash packaging/linux/build_appimage.sh
+        run: bash packaging/linux/build_linux.sh
       - name: Self-test (demo run with the built app)
         run: |
           QT_QPA_PLATFORM=offscreen dist/app/ursoUMAP/ursoUMAP --selftest "$RUNNER_TEMP/selftest" || { tail -60 "$RUNNER_TEMP/selftest/selftest.log"; exit 1; }
           tail -5 "$RUNNER_TEMP/selftest/selftest.log"
           ls -R "$RUNNER_TEMP/selftest" | grep -q pptx
+      - name: Check the .deb and .tar.gz (install, self-test from the installed copy)
+        run: |
+          dpkg-deb --info dist/*.deb
+          sudo apt-get install -y ./dist/*.deb
+          test -x /usr/bin/ursoumap && test -f /usr/share/applications/ursoumap.desktop
+          QT_QPA_PLATFORM=offscreen ursoumap --selftest "$RUNNER_TEMP/selftest-deb" || { tail -60 "$RUNNER_TEMP/selftest-deb/selftest.log"; exit 1; }
+          ls -R "$RUNNER_TEMP/selftest-deb" | grep -q pptx
+          sudo apt-get remove -y ursoumap && test ! -e /opt/ursoUMAP/ursoUMAP
+          mkdir "$RUNNER_TEMP/tar" && tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/tar"
+          test -x "$RUNNER_TEMP"/tar/ursoUMAP-*/ursoUMAP && test -x "$RUNNER_TEMP"/tar/ursoUMAP-*/install.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ursoUMAP-linux
-          path: dist/*.AppImage
+          path: |
+            dist/*.AppImage
+            dist/*.tar.gz
+            dist/*.deb
 
   release:
     # Runs even if one platform failed, so the packages that did build still reach the Release.

@@ -46,7 +46,9 @@ Each step saves a checkpoint, so you can go back, change a setting and re-run fr
 | macOS, Apple Silicon (M1 and later) | [ursoUMAP-0.1.1-arm64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-arm64.dmg) | Open the dmg and drag ursoUMAP to Applications. Signed and notarized by Apple. |
 | macOS, Intel | [ursoUMAP-0.1.1-x86_64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.dmg) | As above. |
 | Windows 10/11 | [ursoUMAP-Setup-0.1.1.exe](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-Setup-0.1.1.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
-| Linux (x86_64) | [ursoUMAP-0.1.1-x86_64.AppImage](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.AppImage) | `chmod +x ursoUMAP-0.1.1-x86_64.AppImage`, then double-click it. |
+| Linux (x86_64), Debian / Ubuntu | [ursoUMAP-0.1.1-amd64.deb](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-amd64.deb) | `sudo apt install ./ursoUMAP-0.1.1-amd64.deb`, then open **ursoUMAP** from the applications menu (or type `ursoumap`). |
+| Linux (x86_64), any distribution | [ursoUMAP-0.1.1-x86_64.AppImage](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.AppImage) | `chmod +x ursoUMAP-0.1.1-x86_64.AppImage`, then double-click it. |
+| Linux (x86_64), no root | [ursoUMAP-0.1.1-x86_64.tar.gz](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.tar.gz) | `tar -xzf ursoUMAP-0.1.1-x86_64.tar.gz`, then run `ursoUMAP-0.1.1/ursoUMAP`. `ursoUMAP-0.1.1/install.sh` adds it to your applications menu. |
 
 The apps contain everything for the Scanpy path, with no Python or conda needed. R/Seurat and scVI/scANVI are installed separately: use the [conda install](#install-from-source-conda-or-pip) for scVI, and see the [manual, section 2.5](docs/MANUAL.md#25-r-and-seurat) for R.
 
@@ -57,7 +59,7 @@ The apps contain everything for the Scanpy path, with no Python or conda needed.
 * **R is not included.** The Seurat engine, reading and writing `.rds`, scDblFinder, SoupX, decontX, scran, FastMNN, Seurat RPCA / CCA and Harmony (R) need [R](https://cran.r-project.org) with Seurat and those packages installed separately (see the [manual, section 2.5](docs/MANUAL.md#25-r-and-seurat)). The app finds `Rscript` on your PATH or in the usual install folders; set `URSO_RSCRIPT` to point it elsewhere. Until R is found, those options say that R is missing.
 * **scVI / scANVI are not included** (PyTorch alone is over 1 GB). Use the conda install below for them.
 * **Windows SmartScreen:** the installer is not signed yet, so Windows may say *"Windows protected your PC"*. Click **More info → Run anyway**.
-* **Linux:** the AppImage needs FUSE 2 (`sudo apt install libfuse2` on Ubuntu 22.04+; on 24.04 the package is `libfuse2t64`) and a desktop session. It is built on Ubuntu 22.04, so it runs on that and newer distributions.
+* **Linux:** all three Linux files contain the same app, built on Ubuntu 22.04, so they run on that and newer distributions (glibc 2.35 or later) with a desktop session. The `.deb` installs to `/opt/ursoUMAP` and pulls in the Qt system libraries it needs; remove it with `sudo apt remove ursoumap`. The AppImage needs FUSE 2 (`sudo apt install libfuse2` on Ubuntu 22.04; on 24.04 the package is `libfuse2t64`). The `.tar.gz` needs neither root nor FUSE.
 
 ## Install from source (conda or pip)
 
@@ -151,7 +153,7 @@ conda activate ursoumap
 pip install -e ".[dev]" && pytest -q
 ```
 
-Building the desktop apps (signed macOS dmg, Windows installer, Linux AppImage) and releases: [docs/BUILDING.md](docs/BUILDING.md).
+Building the desktop apps (signed macOS dmg, Windows installer, Linux AppImage / .deb / .tar.gz) and releases: [docs/BUILDING.md](docs/BUILDING.md).
 
 Project layout: `src/ursoumap/` (`schema.py` = every step's settings, `steps/` analysis, `plots/`, `report/`, `qt/` desktop app, `web/` web UI, `R/urso.R` Seurat bridge), `tests/`, `docs/`.
 

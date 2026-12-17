@@ -5,7 +5,7 @@ This guide covers four jobs:
 1. Putting the code on GitHub.
 2. Building the Mac `.dmg` (signed and notarized).
 3. Building the Windows installer `.exe`.
-4. Building the Linux AppImage, and letting GitHub build all three for you.
+4. Building the Linux AppImage, .deb and .tar.gz, and letting GitHub build them all for you.
 
 All builds use the same PyInstaller step (`packaging/pyinstaller_build.py`). It bundles Python, ursoUMAP, PySide6 (Qt) and the analysis libraries into one app, so users don't need Python or conda to open it. R/Seurat and scVI (PyTorch) are not bundled: users install R separately for the R options (see the manual, section 2.5), and use the conda installation for scVI. Every build can check itself with `ursoUMAP --selftest <folder>`, which runs the synthetic demo (every step, figures, PowerPoint) and exits.
 
@@ -13,7 +13,7 @@ All builds use the same PyInstaller step (`packaging/pyinstaller_build.py`). It 
 |---|---|---|---|
 | macOS | `packaging/macos/build_app.sh` | `ursoUMAP-<ver>-arm64.dmg` (or `-x86_64`) | a Mac |
 | Windows | `packaging/windows/build.ps1` | `ursoUMAP-Setup-<ver>.exe` (or a `.zip` without Inno Setup) | a Windows PC |
-| Linux | `packaging/linux/build_appimage.sh` | `ursoUMAP-<ver>-x86_64.AppImage` | Linux (the oldest distro you want to support) |
+| Linux | `packaging/linux/build_linux.sh` | `ursoUMAP-<ver>-x86_64.AppImage`, `ursoUMAP-<ver>-x86_64.tar.gz`, `ursoUMAP-<ver>-amd64.deb` | Linux (the oldest distro you want to support) |
 | All three | `.github/workflows/build.yml` | attached to a GitHub Release | GitHub Actions |
 
 The version number comes from `version = "…"` in `pyproject.toml`. Change it there before a release.
@@ -143,20 +143,26 @@ Your Apple Developer account does not cover Windows signing.
 
 ---
 
-## 4. Linux: AppImage
+## 4. Linux: AppImage, .deb and .tar.gz
 
 ```bash
 conda activate ursoumap
-bash packaging/linux/build_appimage.sh
+bash packaging/linux/build_linux.sh
 ```
 
-It makes `dist/ursoUMAP-<ver>-x86_64.AppImage` (about 180 MB). Users run `chmod +x ursoUMAP-*.AppImage` and open it. glibc is not bundled, so build on the oldest distribution you want to support (Ubuntu 22.04 is a good choice). The script downloads `appimagetool` from GitHub the first time.
+One PyInstaller build is packaged three ways in `dist/` (about 180 MB each):
+
+* `ursoUMAP-<ver>-x86_64.AppImage`: one file. Users run `chmod +x ursoUMAP-*.AppImage` and open it (needs FUSE 2). The script downloads `appimagetool` from GitHub the first time.
+* `ursoUMAP-<ver>-amd64.deb`: for Debian / Ubuntu. `sudo apt install ./ursoUMAP-<ver>-amd64.deb` puts the app in `/opt/ursoUMAP`, the `ursoumap` command in `/usr/bin` and a menu entry, and installs the Qt system libraries it needs. Made only where `dpkg-deb` exists (Debian / Ubuntu).
+* `ursoUMAP-<ver>-x86_64.tar.gz`: a folder `ursoUMAP-<ver>/` to unpack anywhere, no root needed. Its `install.sh` adds a menu entry for the current user.
+
+glibc is not bundled, so build on the oldest distribution you want to support (Ubuntu 22.04 is a good choice).
 
 ---
 
 ## 5. Let GitHub build all three (recommended)
 
-`.github/workflows/build.yml` builds the Windows installer and the Linux AppImage on GitHub's machines and runs the self-test on each. The Mac jobs (Apple Silicon and Intel) run only when the repository variable `MAC_CI` is `1` and the signing secrets below are set; otherwise build the signed Mac dmg on your Mac (section 2) and add it to the draft release with `gh release upload v<version> dist/ursoUMAP-<version>-arm64.dmg`. You don't need a Windows PC or a Linux machine.
+`.github/workflows/build.yml` builds the Windows installer and the Linux AppImage, .deb and .tar.gz on GitHub's machines and runs the self-test on each (the Linux job also installs the .deb and self-tests the installed copy). The Mac jobs (Apple Silicon and Intel) run only when the repository variable `MAC_CI` is `1` and the signing secrets below are set; otherwise build the signed Mac dmg on your Mac (section 2) and add it to the draft release with `gh release upload v<version> dist/ursoUMAP-<version>-arm64.dmg`. You don't need a Windows PC or a Linux machine.
 
 **When it runs**
 
