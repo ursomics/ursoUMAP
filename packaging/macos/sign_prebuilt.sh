@@ -16,15 +16,17 @@ WORK="$ROOT/build/prebuilt-$ARCH"; rm -rf "$WORK"; mkdir -p "$WORK"
 ditto -x -k "$ZIP" "$WORK"; APP="$WORK/ursoUMAP.app"; DMG="$ROOT/dist/ursoUMAP-$VER-$ARCH.dmg"
 echo "Signing $APP as $IDENTITY"
 ENT="$HERE/entitlements.plist"
+# Apple's timestamp server sometimes refuses a request ("The timestamp service is not available"): try again
+  csign(){ for t in 1 2 3 4 5 6; do codesign --force --timestamp "$@" && return 0; echo "codesign retry $t"; sleep $((t * 5)); done; return 1; }
 find "$APP/Contents" -type f \( -name '*.so' -o -name '*.dylib' -o -perm -u+x \) -print0 |
   while IFS= read -r -d '' f; do
     if file -b "$f" | grep -q 'Mach-O'; then
-      codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$IDENTITY" "$f" >/dev/null
+      csign --options runtime --entitlements "$ENT" --sign "$IDENTITY" "$f" >/dev/null
     fi
   done
 find "$APP/Contents" -depth -type d -name '*.framework' -print0 |
   while IFS= read -r -d '' f; do codesign --force --timestamp --options runtime --sign "$IDENTITY" "$f" >/dev/null 2>&1 || true; done
-codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$IDENTITY" "$APP"
+csign --options runtime --entitlements "$ENT" --sign "$IDENTITY" "$APP"
 codesign --verify --deep --strict --verbose=1 "$APP"
 mkdir -p "$ROOT/dist"; rm -f "$DMG"
 "$PY" -m pip install -q "dmgbuild>=1.6"

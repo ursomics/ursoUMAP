@@ -12,8 +12,9 @@ $Ver = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').
 Write-Host "==> Installing build tools" -ForegroundColor Cyan
 python -m pip install -q --upgrade "pyinstaller>=6" "PySide6>=6.6"
 if ($LASTEXITCODE) { throw "pip failed" }
-# harmonypy 2.x ships no Windows wheel and its C++ does not build with MSVC: take the newest ready-made one
-python -m pip install -q --only-binary=harmonypy harmonypy
+# harmonypy 2.x ships no Windows wheel and its C++ does not build with MSVC, and 0.1-0.2 need PyTorch:
+# 0.0.10 is the pure-numpy Harmony (same algorithm; ursoUMAP handles both result layouts)
+python -m pip install -q "harmonypy==0.0.10"
 if ($LASTEXITCODE) { throw "pip failed" }
 python -m pip install -q -e ".[scib]"
 if ($LASTEXITCODE) { throw "pip failed" }

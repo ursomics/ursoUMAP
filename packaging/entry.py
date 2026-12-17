@@ -48,7 +48,13 @@ if __name__ == "__main__":
         import matplotlib
         matplotlib.use("Agg")
         from ursoumap.cli import main as cli
-        sys.exit(cli(["demo", "-o", str(out)]))
+        try:
+            code = cli(["demo", "-o", str(out)]) or 0
+        except BaseException:   # print and leave: a windowed app would otherwise wait on an error dialog
+            import traceback
+            traceback.print_exc(); code = 1
+        sys.stdout.flush(); sys.stderr.flush()
+        os._exit(int(code) if isinstance(code, int) else 1)
     if sys.stdout is None or sys.stderr is None:
         _log_to(Path(tempfile.gettempdir()) / "ursoUMAP.log")
     from ursoumap.qt.app import main
