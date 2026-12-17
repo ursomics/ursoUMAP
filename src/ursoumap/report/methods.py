@@ -7,6 +7,7 @@ Both files use Arial in black only, with no shading.
 """
 from __future__ import annotations
 import importlib.util
+import re
 import time
 from pathlib import Path
 
@@ -30,7 +31,7 @@ REFS = {
     "pearson": ("Lause et al., 2021", "Lause J, Berens P, Kobak D. Analytic Pearson residuals for normalization of single-cell RNA-seq UMI data. Genome Biology 22, 258 (2021)."),
     "scran": ("Lun et al., 2016", "Lun ATL, Bach K, Marioni JC. Pooling across cells to normalize single-cell RNA sequencing data with many zero counts. Genome Biology 17, 75 (2016)."),
     "sct": ("Choudhary and Satija, 2022", "Choudhary S, Satija R. Comparison and evaluation of statistical error models for scRNA-seq. Genome Biology 23, 27 (2022)."),
-    "glmgampoi": ("Ahlmann-Eltze and Huber, 2020", "Ahlmann-Eltze C, Huber W. glmGamPoi: fitting Gamma-Poisson generalized linear models on single cell count data. Bioinformatics 36, 5701–5702 (2020)."),
+    "glmgampoi": ("Ahlmann-Eltze and Huber, 2021", "Ahlmann-Eltze C, Huber W. glmGamPoi: fitting Gamma-Poisson generalized linear models on single cell count data. Bioinformatics 36, 5701–5702 (2021)."),
     "deviance": ("Townes et al., 2019", "Townes FW, Hicks SC, Aryee MJ, Irizarry RA. Feature selection and dimension reduction for single-cell RNA-Seq based on a multinomial model. Genome Biology 20, 295 (2019)."),
     "umap": ("McInnes et al., 2018", "McInnes L, Healy J, Melville J. UMAP: Uniform Manifold Approximation and Projection for dimension reduction. arXiv:1802.03426 (2018)."),
     "pacmap": ("Wang et al., 2021", "Wang Y, Huang H, Rudin C, Shaposhnik Y. Understanding how dimension reduction tools work. Journal of Machine Learning Research 22, 1–73 (2021)."),
@@ -59,8 +60,12 @@ TEST_NAMES = {"wilcoxon": "a two-sided Wilcoxon rank-sum test (with tie correcti
               "logreg": "logistic regression"}   # each with its article
 
 
+CITE_RE = re.compile("\u27e6cite:([^\u27e7]+)\u27e7")
+
+
 class _Cite:
-    """Collects references in order of first use and gives each in-text citation."""
+    """Collects references in order of first use. Each call puts a marker in the text; plain() turns it into "(Wolf et al., 2018)"
+    and the Word writer into an EndNote citation field."""
 
     def __init__(self):
         self.order = []
@@ -69,10 +74,104 @@ class _Cite:
         for k in keys:
             if k not in self.order:
                 self.order.append(k)
-        return "(" + "; ".join(REFS[k][0] for k in keys) + ")"
+        return "\u27e6cite:" + ",".join(keys) + "\u27e7"
 
     def references(self):
         return [REFS[k][1] for k in self.order]
+
+
+def cite_text(keys):
+    return "(" + "; ".join(REFS[k][0] for k in keys) + ")"
+
+
+def plain(t):
+    """Text with citation markers written out as (Author et al., year)."""
+    return CITE_RE.sub(lambda m: cite_text(m.group(1).split(",")), t)
+
+
+def parse_ref(key):
+    """Fields of a reference ("Authors. Title. Journal volume, pages (year).") for EndNote and RIS."""
+    full = REFS[key][1]
+    m = re.match(r"^(?P<au>.+?)\. (?P<ti>.+?)\. (?P<src>.+) \((?P<yr>\d{4})\)\.$", full)
+    if not m:
+        return dict(authors=[], title=full, journal="", volume="", pages="", year="", type="JOUR")
+    au = [a.strip() for a in m["au"].split(",")]
+    etal = bool(au) and au[-1].endswith(" et al")
+    if etal:
+        au[-1] = au[-1][:-len(" et al")]
+
+    def name(a):   # "Wolf FA" -> "Wolf, F. A."
+        parts = a.split(" ")
+        if len(parts) > 1 and parts[-1].isupper() and len(parts[-1]) <= 4:
+            return " ".join(parts[:-1]) + ", " + " ".join(c + "." for c in parts[-1])
+        return a
+    src = m["src"]; vol = pages = ""
+    ms = re.match(r"^(?P<j>.*?) (?P<v>[A-Za-z]?\d+), (?P<p>\S+)$", src)
+    if ms:
+        journal, vol, pages = ms["j"], ms["v"], ms["p"]
+    else:
+        mp = re.match(r"^(?P<j>.*?),? (?P<p>(?:P|arXiv:)?[\d.–-]+)$", src)
+        journal, pages = (mp["j"], mp["p"]) if mp else (src, "")
+    if journal.startswith("arXiv:"):   # preprint: journal "arXiv", the id as the article number
+        journal, pages = "arXiv", journal[len("arXiv:"):]
+    kind = "CONF" if journal.startswith("PAKDD") else "JOUR"
+    r = dict(authors=[name(a) for a in au], etal=etal, title=m["ti"], journal=journal, volume=vol, pages=pages, year=m["yr"], type=kind,
+             issue="", doi="", pmid="")
+    from .refdata import PUBMED
+    if key in PUBMED:   # full author list, issue, DOI and PubMed ID
+        r.update(PUBMED[key]); r["etal"] = False
+    return r
+
+
+def ris(keys):
+    """The references as an RIS file (File > Import in EndNote, Zotero, Mendeley)."""
+    out = []
+    for k in keys:
+        r = parse_ref(k)
+        out.append(f"TY  - {r['type']}")
+        out += [f"AU  - {a}" for a in r["authors"]]
+        out.append(f"TI  - {r['title']}")
+        if r["journal"]:
+            out.append(f"{'T2' if r['type'] == 'CONF' else 'JO'}  - {r['journal']}")
+        if r["volume"]:
+            out.append(f"VL  - {r['volume']}")
+        if r.get("issue"):
+            out.append(f"IS  - {r['issue']}")
+        if r["pages"]:
+            pg = r["pages"].replace("–", "-")
+            if "-" in pg and not pg.startswith("arXiv"):
+                sp, ep = pg.split("-", 1); out += [f"SP  - {sp}", f"EP  - {ep}"]
+            else:
+                out.append(f"SP  - {pg}")
+        out.append(f"PY  - {r['year']}")
+        if r.get("doi"):
+            out += [f"DO  - {r['doi']}", f"UR  - https://doi.org/{r['doi']}"]
+        if r.get("pmid"):
+            out.append(f"AN  - {r['pmid']}")
+        out += [f"N1  - ursoUMAP reference key: {k}", "ER  - ", ""]
+    return "\n".join(out)
+
+
+def _endnote_xml(keys, rec):
+    """EndNote's own citation XML (the "ADDIN EN.CITE" field code), with each full record inside, so EndNote can format the citation
+    and add the reference to your library (Tools > Export Traveling Library) without importing anything first."""
+    from xml.sax.saxutils import escape as e
+    TYPES = {"JOUR": ("Journal Article", 17), "CONF": ("Conference Proceedings", 10), "UNPB": ("Unpublished Work", 34)}
+    cites = []
+    for k in keys:
+        r = parse_ref(k); n = rec[k]; tn, tv = TYPES[r["type"]]
+        first = r["authors"][0].split(",")[0] if r["authors"] else ""
+        auth = "".join(f"<author>{e(a)}</author>" for a in r["authors"])
+        rr = (f"<record><rec-number>{n}</rec-number><foreign-keys><key app=\"EN\">{n}</key></foreign-keys><ref-type name=\"{tn}\">{tv}</ref-type>"
+              f"<contributors><authors>{auth}</authors></contributors><titles><title>{e(r['title'])}</title>"
+              f"<secondary-title>{e(r['journal'])}</secondary-title></titles><periodical><full-title>{e(r['journal'])}</full-title></periodical>"
+              f"<pages>{e(r['pages'])}</pages><volume>{e(r['volume'])}</volume><number>{e(r.get('issue', ''))}</number><dates><year>{r['year']}</year></dates>"
+              + (f"<accession-num>{r['pmid']}</accession-num>" if r.get("pmid") else "")
+              + (f"<electronic-resource-num>{e(r['doi'])}</electronic-resource-num><urls><related-urls><url>https://doi.org/{e(r['doi'])}</url></related-urls></urls>" if r.get("doi") else "")
+              + f"<notes>ursoUMAP reference key: {k}</notes></record>")
+        cites.append(f"<Cite><Author>{e(first)}</Author><Year>{r['year']}</Year><RecNum>{n}</RecNum>"
+                     + (f"<DisplayText>{e(cite_text(keys))}</DisplayText>" if not cites else "") + rr + "</Cite>")
+    return "<EndNote>" + "".join(cites) + "</EndNote>"
 
 
 def _n(x):
@@ -406,7 +505,7 @@ def write(p, info=None, log=None):
     txt += " Exact package versions are listed above and in the Package report."
     sections.append(("Statistical analysis", txt.strip()))
 
-    return dict(title="Methods", sections=sections, references=cite.references(), generated=time.strftime("%Y-%m-%d %H:%M"),
+    return dict(title="Methods", sections=sections, references=cite.references(), ref_keys=list(cite.order), generated=time.strftime("%Y-%m-%d %H:%M"),
                 project=p.name, version=__version__)
 
 
@@ -415,7 +514,7 @@ def text(p, log=None):
     w = write(p, log=log)
     out = [w["title"], ""]
     for h, t in w["sections"]:
-        out += [h, t, ""]
+        out += [h, plain(t), ""]
     if w["references"]:
         out.append("References")
         out += [f"{i}. {r}" for i, r in enumerate(w["references"], 1)]
@@ -441,6 +540,8 @@ def build(p, fmt="docx", out=None, log=None):
         out = base / f"{name}_methods.{fmt}"
     out = Path(out); out.parent.mkdir(parents=True, exist_ok=True)
     (_docx if fmt == "docx" else _pptx)(w, out)
+    if fmt == "docx" and w.get("ref_keys"):   # the same references as a library file for EndNote / Zotero / Mendeley
+        out.with_name(out.stem + "_references.ris").write_text(ris(w["ref_keys"]), encoding="utf-8")
     log(f"Methods → {out}")
     return str(out)
 
@@ -471,18 +572,47 @@ def _docx(w, out):
             r.font.size = Pt(size)
         return r
 
+    from docx.oxml import OxmlElement
+    rec = {k: i for i, k in enumerate(w.get("ref_keys") or [], 1)}
+
+    def fld(par, kind):
+        r = par.add_run(); c = OxmlElement("w:fldChar"); c.set(qn("w:fldCharType"), kind); r._element.append(c)
+
+    def instr(par, code):
+        for i in range(0, len(code), 240):   # long field codes in several pieces, as EndNote writes them
+            r = par.add_run(); t = OxmlElement("w:instrText"); t.set(qn("xml:space"), "preserve"); t.text = code[i:i + 240]; r._element.append(t)
+
+    def field(par, code, shown):
+        fld(par, "begin"); instr(par, code); fld(par, "separate")
+        for t in shown:
+            run(par, t)
+        fld(par, "end")
+
     h = doc.add_paragraph(); run(h, w["title"], True, 14); h.paragraph_format.space_after = Pt(8)
     for head, body in w["sections"]:
         q = doc.add_paragraph(); q.paragraph_format.space_after = Pt(4); q.paragraph_format.keep_with_next = True
         run(q, head, True, 11)
         b = doc.add_paragraph(); b.paragraph_format.space_after = Pt(10); b.paragraph_format.line_spacing = 1.15
-        run(b, body)
+        pos = 0
+        for m in CITE_RE.finditer(body):   # text, then each citation as an EndNote field (shows the formatted citation until EndNote updates it)
+            run(b, body[pos:m.start()])
+            keys = m.group(1).split(",")
+            field(b, " ADDIN EN.CITE " + _endnote_xml(keys, rec) + " ", [cite_text(keys)])
+            pos = m.end()
+        run(b, body[pos:])
     if w["references"]:
         q = doc.add_paragraph(); q.paragraph_format.space_before = Pt(8); q.paragraph_format.space_after = Pt(4); run(q, "References", True, 12)
+        paras = []
         for i, r in enumerate(w["references"], 1):
             b = doc.add_paragraph(); b.paragraph_format.space_after = Pt(3)
             b.paragraph_format.left_indent = Cm(0.7); b.paragraph_format.first_line_indent = Cm(-0.7)
-            run(b, f"{i}.\t{r}", size=9.5)
+            paras.append((b, f"{i}.\t{r}"))
+        # the whole list is EndNote's bibliography field: "Update Citations and Bibliography" rewrites it in the journal's style
+        first, last = paras[0][0], paras[-1][0]
+        fld(first, "begin"); instr(first, " ADDIN EN.REFLIST "); fld(first, "separate")
+        for b, t in paras:
+            run(b, t, size=9.5)
+        fld(last, "end")
     doc.core_properties.title = "Methods" + (f": {w.get('project')}" if w.get("project") else "")
     doc.core_properties.author = f"ursoUMAP {__version__}"
     doc.save(str(out))
@@ -532,7 +662,7 @@ def _pptx(w, out):
         r = para.add_run(); r.text = txt; r.font.size = Pt(size); r.font.bold = bold; r.font.name = "Arial"; r.font.color.rgb = BLACK
     # one slide per section; a long section continues on the next slide
     for head, body in w["sections"]:
-        parts = _chunks(body, 900)
+        parts = _chunks(plain(body), 900)
         for i, part in enumerate(parts):
             slide(head + (" (continued)" if i else ""), [(part, False)], 18)
     refs = w["references"]

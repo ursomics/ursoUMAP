@@ -16,7 +16,7 @@ def test_methods_text_and_files(project, tmp_path):
     f = M.build(project, "docx", out=tmp_path / "m.docx")
     import docx
     d = docx.Document(f)
-    runs = [r for para in d.paragraphs for r in para.runs]
+    runs = [r for para in d.paragraphs for r in para.runs if r.text]
     assert all(r.font.name == "Arial" for r in runs) and all(str(r.font.color.rgb) == "000000" for r in runs)
     assert "w:shd" not in d.element.xml                                               # no shading anywhere
     pytest.importorskip("pptx")
@@ -53,3 +53,15 @@ def test_web_methods(project):
     assert s["status"] == "done", s
     st = c.get("/api/project").get_json()
     assert any(x.endswith("_methods.pptx") for x in st["methods_reports"]) and not any("_methods" in x for x in st["reports"])
+
+
+def test_methods_endnote_fields_follow_the_methods_used(project, tmp_path):
+    pytest.importorskip("docx")
+    f = M.build(project, "docx", out=tmp_path / "e.docx")
+    import docx
+    xml = docx.Document(f).element.xml
+    assert xml.count("ADDIN EN.CITE") >= 5 and "ADDIN EN.REFLIST" in xml
+    ris = (tmp_path / "e_references.ris").read_text()
+    keys = M.write(project)["ref_keys"]
+    assert ris.count("TY  - ") == len(keys) and "harmony" in keys and "scvi" not in keys and "pacmap" not in keys
+    assert "DO  - 10.1186/s13059-017-1382-0" in ris                              # Scanpy, with its DOI

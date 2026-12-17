@@ -663,13 +663,13 @@ This card writes the **Methods section of a manuscript** from the steps your pro
 * data input (number of cells, genes and samples), quality control (MAD or fixed thresholds), ambient RNA and doublets, normalization and highly variable genes, PCA, neighbor graph and 2-D embedding, cell-cycle scoring, batch integration and the scIB benchmark, clustering (with the resolution sweep and how the resolution was chosen), and marker genes;
 * the **statistical tests** and their **multiple-testing correction** (for example a two-sided Wilcoxon rank-sum test with Benjamini–Hochberg adjusted p-values, or Bonferroni for Seurat), the marker thresholds and the random seeds;
 * **subsets**: in a subset, a paragraph says which cells were taken and which steps were run again; in the main project, a paragraph lists the subsets;
-* the **version of every Python and R package** that was used, taken from this machine (the same versions as the Package report, section 15.6), and a numbered **reference list** of the papers cited.
+* the **version of every Python and R package** that was used, taken from this machine (the same versions as the Package report, section 15.6), and a numbered **reference list** of the papers cited. Only the methods your analysis used are cited, so the references change with your choices (for example Harmony and UMAP in one project, Scanorama and PaCMAP in another).
 
 It describes methods only: no results beyond cell and gene counts, and no cell-type calls.
 
 | Button | What you get |
 |---|---|
-| **Methods (.docx)** | A Word file, `report/<name>_methods.docx`: Arial, all text black, no shading, ready to paste into your manuscript. |
+| **Methods (.docx)** | A Word file, `report/<name>_methods.docx`: Arial, all text black, no shading. Every citation is an **EndNote citation** and the reference list is an EndNote bibliography: in Word, click **EndNote → Update Citations and Bibliography** to format them in your journal's style (*Export Traveling Library* adds the references to your EndNote library). The same references are saved as `report/<name>_methods_references.ris` for EndNote, Zotero or Mendeley (*File → Import*). |
 | **Methods (.pptx)** | A PowerPoint file, `report/<name>_methods.pptx`: a title slide, one slide per section (long sections continue on the next slide) and the references, in black Arial. |
 | **Preview text** | Shows the text on the page first, so you can check it before saving. |
 
