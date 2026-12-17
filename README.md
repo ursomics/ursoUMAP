@@ -39,16 +39,16 @@ Each step saves a checkpoint, so you can go back, change a setting and re-run fr
 
 ## Download
 
-**Version 0.1.1**, direct downloads (all versions are on the [Releases](https://github.com/ursomics/ursoUMAP/releases) page, under **Assets**):
+**Version 0.1.2**, direct downloads (all versions are on the [Releases](https://github.com/ursomics/ursoUMAP/releases) page, under **Assets**):
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple Silicon (M1 and later) | [ursoUMAP-0.1.1-arm64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-arm64.dmg) | Open the dmg and drag ursoUMAP to Applications. Signed and notarized by Apple. |
-| macOS, Intel | [ursoUMAP-0.1.1-x86_64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.dmg) | As above. |
-| Windows 10/11 | [ursoUMAP-Setup-0.1.1.exe](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-Setup-0.1.1.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
-| Linux (x86_64), Debian / Ubuntu | [ursoUMAP-0.1.1-amd64.deb](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-amd64.deb) | `sudo apt install ./ursoUMAP-0.1.1-amd64.deb`, then open **ursoUMAP** from the applications menu (or type `ursoumap`). |
-| Linux (x86_64), any distribution | [ursoUMAP-0.1.1-x86_64.AppImage](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.AppImage) | `chmod +x ursoUMAP-0.1.1-x86_64.AppImage`, then double-click it. |
-| Linux (x86_64), no root | [ursoUMAP-0.1.1-x86_64.tar.gz](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.tar.gz) | `tar -xzf ursoUMAP-0.1.1-x86_64.tar.gz`, then run `ursoUMAP-0.1.1/ursoUMAP`. `ursoUMAP-0.1.1/install.sh` adds it to your applications menu. |
+| macOS, Apple Silicon (M1 and later) | [ursoUMAP-0.1.2-arm64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-arm64.dmg) | Open the dmg and drag ursoUMAP to Applications. Signed and notarized by Apple. |
+| macOS, Intel | [ursoUMAP-0.1.2-x86_64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-x86_64.dmg) | As above. |
+| Windows 10/11 | [ursoUMAP-Setup-0.1.2.exe](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-Setup-0.1.2.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
+| Linux (x86_64), Debian / Ubuntu | [ursoUMAP-0.1.2-amd64.deb](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-amd64.deb) | `sudo apt install ./ursoUMAP-0.1.2-amd64.deb`, then open **ursoUMAP** from the applications menu (or type `ursoumap`). |
+| Linux (x86_64), any distribution | [ursoUMAP-0.1.2-x86_64.AppImage](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-x86_64.AppImage) | `chmod +x ursoUMAP-0.1.2-x86_64.AppImage`, then double-click it. |
+| Linux (x86_64), no root | [ursoUMAP-0.1.2-x86_64.tar.gz](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-x86_64.tar.gz) | `tar -xzf ursoUMAP-0.1.2-x86_64.tar.gz`, then run `ursoUMAP-0.1.2/ursoUMAP`. `ursoUMAP-0.1.2/install.sh` adds it to your applications menu. |
 
 The apps contain everything for the Scanpy path, with no Python or conda needed. R/Seurat and scVI/scANVI are installed separately: use the [conda install](#install-from-source-conda-or-pip) for scVI, and see the [manual, section 2.5](docs/MANUAL.md#25-r-and-seurat) for R.
 

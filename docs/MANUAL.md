@@ -48,16 +48,16 @@ The desktop app and the web UI have the same pages and the same features, so eve
 
 ### 2.0 Download the app (no Python needed)
 
-The quickest way to start is the ready-made app. Version 0.1.1 downloads are linked below; all versions are on the [Releases page](https://github.com/ursomics/ursoUMAP/releases). It is the complete desktop app with Python and every Scanpy-path tool inside, so you do not need conda.
+The quickest way to start is the ready-made app. Version 0.1.2 downloads are linked below; all versions are on the [Releases page](https://github.com/ursomics/ursoUMAP/releases). It is the complete desktop app with Python and every Scanpy-path tool inside, so you do not need conda.
 
 | System | File | How to install |
 |---|---|---|
-| macOS, Apple Silicon (M1 and later) | [ursoUMAP-0.1.1-arm64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-arm64.dmg) | Open the dmg and drag **ursoUMAP** onto **Applications**. The app is signed and notarized by Apple, so it opens without warnings. |
-| macOS, Intel | [ursoUMAP-0.1.1-x86_64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.dmg) | As above. |
-| Windows 10/11 (64-bit) | [ursoUMAP-Setup-0.1.1.exe](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-Setup-0.1.1.exe) | Run the installer. It is not code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*: click **More info**, then **Run anyway**. |
-| Linux (x86_64), Debian / Ubuntu | [ursoUMAP-0.1.1-amd64.deb](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-amd64.deb) | In a terminal, in the download folder: `sudo apt install ./ursoUMAP-0.1.1-amd64.deb`. Then open **ursoUMAP** from the applications menu, or type `ursoumap`. It installs to `/opt/ursoUMAP`; remove it with `sudo apt remove ursoumap`. |
-| Linux (x86_64), any distribution | [ursoUMAP-0.1.1-x86_64.AppImage](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.AppImage) | Make it executable (`chmod +x ursoUMAP-*.AppImage`) and run it. Needs FUSE 2 (`sudo apt install libfuse2`; `libfuse2t64` on Ubuntu 24.04). |
-| Linux (x86_64), no root | [ursoUMAP-0.1.1-x86_64.tar.gz](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.1/ursoUMAP-0.1.1-x86_64.tar.gz) | Unpack it (`tar -xzf ursoUMAP-0.1.1-x86_64.tar.gz`) and run `ursoUMAP-0.1.1/ursoUMAP`. Run `ursoUMAP-0.1.1/install.sh` once to add it to your applications menu (`install.sh --uninstall` removes the entry). Needs no root and no FUSE. |
+| macOS, Apple Silicon (M1 and later) | [ursoUMAP-0.1.2-arm64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-arm64.dmg) | Open the dmg and drag **ursoUMAP** onto **Applications**. The app is signed and notarized by Apple, so it opens without warnings. |
+| macOS, Intel | [ursoUMAP-0.1.2-x86_64.dmg](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-x86_64.dmg) | As above. |
+| Windows 10/11 (64-bit) | [ursoUMAP-Setup-0.1.2.exe](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-Setup-0.1.2.exe) | Run the installer. It is not code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*: click **More info**, then **Run anyway**. |
+| Linux (x86_64), Debian / Ubuntu | [ursoUMAP-0.1.2-amd64.deb](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-amd64.deb) | In a terminal, in the download folder: `sudo apt install ./ursoUMAP-0.1.2-amd64.deb`. Then open **ursoUMAP** from the applications menu, or type `ursoumap`. It installs to `/opt/ursoUMAP`; remove it with `sudo apt remove ursoumap`. |
+| Linux (x86_64), any distribution | [ursoUMAP-0.1.2-x86_64.AppImage](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-x86_64.AppImage) | Make it executable (`chmod +x ursoUMAP-*.AppImage`) and run it. Needs FUSE 2 (`sudo apt install libfuse2`; `libfuse2t64` on Ubuntu 24.04). |
+| Linux (x86_64), no root | [ursoUMAP-0.1.2-x86_64.tar.gz](https://github.com/ursomics/ursoUMAP/releases/download/v0.1.2/ursoUMAP-0.1.2-x86_64.tar.gz) | Unpack it (`tar -xzf ursoUMAP-0.1.2-x86_64.tar.gz`) and run `ursoUMAP-0.1.2/ursoUMAP`. Run `ursoUMAP-0.1.2/install.sh` once to add it to your applications menu (`install.sh --uninstall` removes the entry). Needs no root and no FUSE. |
 
 The three Linux files contain the same app. They are built on Ubuntu 22.04, so they run there and on newer systems (glibc 2.35 or later).
 
