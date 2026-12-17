@@ -667,6 +667,8 @@ This card writes the **Methods section of a manuscript** from the steps your pro
 
 It describes methods only: no results beyond cell and gene counts, and no cell-type calls.
 
+![Methods](images/manual-report-methods.png)
+
 | Button | What you get |
 |---|---|
 | **Methods (.docx)** | A Word file, `report/<name>_methods.docx`: Arial, all text black, no shading. Every citation is an **EndNote citation** and the reference list is an EndNote bibliography: in Word, click **EndNote → Update Citations and Bibliography** to format them in your journal's style (*Export Traveling Library* adds the references to your EndNote library). The same references are saved as `report/<name>_methods_references.ris` for EndNote, Zotero or Mendeley (*File → Import*). |
