@@ -4,7 +4,7 @@
 
 Builds a demo project (every step, Harmony + scIB, standard figures, one multi-panel figure, one subset) unless --project
 points at one, then opens the desktop app off screen in the light theme and saves each page, scrolled to the card the manual
-talks about. The web UI image of the README (web-plot-studio.png) is taken separately with tools/screenshot_web.js.
+talks about. The web UI image of the README (web-plot-studio.png) is taken separately with tools/screenshot_web.mjs.
 """
 from __future__ import annotations
 import argparse, os, sys, tempfile, time
