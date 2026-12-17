@@ -2,7 +2,7 @@
 # Build the ursoUMAP desktop app for Linux in three forms, all from the same PyInstaller build:
 #   dist/ursoUMAP-<version>-<arch>.AppImage   one file, runs anywhere (needs FUSE 2)
 #   dist/ursoUMAP-<version>-<arch>.tar.gz     a folder to unpack anywhere, no root needed (install.sh adds a menu entry)
-#   dist/ursoUMAP-<version>-<debarch>.deb     Debian / Ubuntu package: installs to /opt/ursoUMAP, adds `ursoumap` and a menu entry
+#   dist/ursoUMAP-<version>-<debarch>.deb     Debian / Ubuntu package: installs to /opt/ursoUMAP, adds the `ursoUMAP` command and a menu entry
 #
 #   conda activate ursoumap
 #   bash packaging/linux/build_linux.sh
@@ -105,7 +105,8 @@ else
   mkdir -p "$PKG/DEBIAN" "$PKG/opt/ursoUMAP" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/512x512/apps"
   cp -a "$APP/." "$PKG/opt/ursoUMAP/"
   cp "$ICON" "$PKG/usr/share/icons/hicolor/512x512/apps/ursoumap.png"
-  printf '#!/bin/sh\nexec /opt/ursoUMAP/ursoUMAP "$@"\n' > "$PKG/usr/bin/ursoumap"; chmod 755 "$PKG/usr/bin/ursoumap"
+  # ursoUMAP, not ursoumap: a pip / conda install of the package already has an `ursoumap` command (the CLI, same as `um`)
+  printf '#!/bin/sh\nexec /opt/ursoUMAP/ursoUMAP "$@"\n' > "$PKG/usr/bin/ursoUMAP"; chmod 755 "$PKG/usr/bin/ursoUMAP"
   cat > "$PKG/usr/share/applications/ursoumap.desktop" <<DESK
 [Desktop Entry]
 Type=Application

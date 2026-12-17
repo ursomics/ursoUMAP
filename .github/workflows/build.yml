@@ -152,8 +152,8 @@ jobs:
         run: |
           dpkg-deb --info dist/*.deb
           sudo apt-get install -y ./dist/*.deb
-          test -x /usr/bin/ursoumap && test -f /usr/share/applications/ursoumap.desktop
-          QT_QPA_PLATFORM=offscreen /usr/bin/ursoumap --selftest "$RUNNER_TEMP/selftest-deb" || { tail -60 "$RUNNER_TEMP/selftest-deb/selftest.log"; exit 1; }
+          test -x /usr/bin/ursoUMAP && test -f /usr/share/applications/ursoumap.desktop
+          QT_QPA_PLATFORM=offscreen /usr/bin/ursoUMAP --selftest "$RUNNER_TEMP/selftest-deb" || { tail -60 "$RUNNER_TEMP/selftest-deb/selftest.log"; exit 1; }
           ls -R "$RUNNER_TEMP/selftest-deb" | grep -q pptx
           sudo apt-get remove -y ursoumap && test ! -e /opt/ursoUMAP/ursoUMAP
           mkdir "$RUNNER_TEMP/tar" && tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/tar"

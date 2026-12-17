@@ -153,7 +153,7 @@ bash packaging/linux/build_linux.sh
 One PyInstaller build is packaged three ways in `dist/` (about 180 MB each):
 
 * `ursoUMAP-<ver>-x86_64.AppImage`: one file. Users run `chmod +x ursoUMAP-*.AppImage` and open it (needs FUSE 2). The script downloads `appimagetool` from GitHub the first time.
-* `ursoUMAP-<ver>-amd64.deb`: for Debian / Ubuntu. `sudo apt install ./ursoUMAP-<ver>-amd64.deb` puts the app in `/opt/ursoUMAP`, the `ursoumap` command in `/usr/bin` and a menu entry, and installs the Qt system libraries it needs. Made only where `dpkg-deb` exists (Debian / Ubuntu).
+* `ursoUMAP-<ver>-amd64.deb`: for Debian / Ubuntu. `sudo apt install ./ursoUMAP-<ver>-amd64.deb` puts the app in `/opt/ursoUMAP`, the `ursoUMAP` command in `/usr/bin` and a menu entry, and installs the Qt system libraries it needs. Made only where `dpkg-deb` exists (Debian / Ubuntu).
 * `ursoUMAP-<ver>-x86_64.tar.gz`: a folder `ursoUMAP-<ver>/` to unpack anywhere, no root needed. Its `install.sh` adds a menu entry for the current user.
 
 glibc is not bundled, so build on the oldest distribution you want to support (Ubuntu 22.04 is a good choice).
