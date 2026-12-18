@@ -11,9 +11,9 @@ All builds use the same PyInstaller step (`packaging/pyinstaller_build.py`). It 
 
 | Platform | Script | Output (in `dist/`) | Must run on |
 |---|---|---|---|
-| macOS | `packaging/macos/build_app.sh` | `ursoUMAP-<ver>-arm64.dmg` (or `-x86_64`) | a Mac |
-| Windows | `packaging/windows/build.ps1` | `ursoUMAP-Setup-<ver>.exe` (or a `.zip` without Inno Setup) | a Windows PC |
-| Linux | `packaging/linux/build_linux.sh` | `ursoUMAP-<ver>-x86_64.AppImage`, `ursoUMAP-<ver>-x86_64.tar.gz`, `ursoUMAP-<ver>-amd64.deb` | Linux (the oldest distro you want to support) |
+| macOS | `packaging/macos/build_app.sh` | `ursoUMAP-<ver>-mac-arm64.dmg` (or `-mac-intel`) | a Mac |
+| Windows | `packaging/windows/build.ps1` | `ursoUMAP-<ver>-windows-setup.exe` (or a `.zip` without Inno Setup) | a Windows PC |
+| Linux | `packaging/linux/build_linux.sh` | `ursoUMAP-<ver>-linux-x86_64.AppImage`, `ursoUMAP-<ver>-linux-x86_64.tar.gz`, `ursoUMAP-<ver>-linux-amd64.deb` | Linux (the oldest distro you want to support) |
 | All three | `.github/workflows/build.yml` | attached to a GitHub Release | GitHub Actions |
 
 The version number comes from `version = "…"` in `pyproject.toml`. Change it there before a release.
@@ -130,7 +130,7 @@ On a Windows 10/11 PC:
    conda activate ursoumap
    powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
    ```
-3. The installer is `dist\ursoUMAP-Setup-<ver>.exe`. It installs to Program Files, adds a Start menu entry and an uninstaller. Without Inno Setup you get `dist\ursoUMAP-<ver>-windows.zip` instead.
+3. The installer is `dist\ursoUMAP-<ver>-windows-setup.exe`. It installs to Program Files, adds a Start menu entry and an uninstaller. Without Inno Setup you get `dist\ursoUMAP-<ver>-windows.zip` instead.
 
 **Code signing (optional).** Unsigned installers work, but Windows SmartScreen shows "Windows protected your PC" (users click *More info → Run anyway*). To sign, buy a code-signing certificate (`.pfx`), install the Windows SDK (for `signtool`), then before building:
 
@@ -152,9 +152,9 @@ bash packaging/linux/build_linux.sh
 
 One PyInstaller build is packaged three ways in `dist/` (about 180 MB each):
 
-* `ursoUMAP-<ver>-x86_64.AppImage`: one file. Users run `chmod +x ursoUMAP-*.AppImage` and open it (needs FUSE 2). The script downloads `appimagetool` from GitHub the first time.
-* `ursoUMAP-<ver>-amd64.deb`: for Debian / Ubuntu. `sudo apt install ./ursoUMAP-<ver>-amd64.deb` puts the app in `/opt/ursoUMAP`, the `ursoUMAP` command in `/usr/bin` and a menu entry, and installs the Qt system libraries it needs. Made only where `dpkg-deb` exists (Debian / Ubuntu).
-* `ursoUMAP-<ver>-x86_64.tar.gz`: a folder `ursoUMAP-<ver>/` to unpack anywhere, no root needed. Its `install.sh` adds a menu entry for the current user.
+* `ursoUMAP-<ver>-linux-x86_64.AppImage`: one file. Users run `chmod +x ursoUMAP-*.AppImage` and open it (needs FUSE 2). The script downloads `appimagetool` from GitHub the first time.
+* `ursoUMAP-<ver>-linux-amd64.deb`: for Debian / Ubuntu. `sudo apt install ./ursoUMAP-<ver>-linux-amd64.deb` puts the app in `/opt/ursoUMAP`, the `ursoUMAP` command in `/usr/bin` and a menu entry, and installs the Qt system libraries it needs. Made only where `dpkg-deb` exists (Debian / Ubuntu).
+* `ursoUMAP-<ver>-linux-x86_64.tar.gz`: a folder `ursoUMAP-<ver>/` to unpack anywhere, no root needed. Its `install.sh` adds a menu entry for the current user.
 
 glibc is not bundled, so build on the oldest distribution you want to support (Ubuntu 22.04 is a good choice).
 
@@ -162,7 +162,7 @@ glibc is not bundled, so build on the oldest distribution you want to support (U
 
 ## 5. Let GitHub build all three (recommended)
 
-`.github/workflows/build.yml` builds the Windows installer and the Linux AppImage, .deb and .tar.gz on GitHub's machines and runs the self-test on each (the Linux job also installs the .deb and self-tests the installed copy). The Mac jobs (Apple Silicon and Intel) run only when the repository variable `MAC_CI` is `1` and the signing secrets below are set; otherwise build the signed Mac dmg on your Mac (section 2) and add it to the draft release with `gh release upload v<version> dist/ursoUMAP-<version>-arm64.dmg`. You don't need a Windows PC or a Linux machine.
+`.github/workflows/build.yml` builds the Windows installer and the Linux AppImage, .deb and .tar.gz on GitHub's machines and runs the self-test on each (the Linux job also installs the .deb and self-tests the installed copy). The Mac jobs (Apple Silicon and Intel) run only when the repository variable `MAC_CI` is `1` and the signing secrets below are set; otherwise build the signed Mac dmg on your Mac (section 2) and add it to the draft release with `gh release upload v<version> dist/ursoUMAP-<version>-mac-arm64.dmg`. You don't need a Windows PC or a Linux machine.
 
 **When it runs**
 

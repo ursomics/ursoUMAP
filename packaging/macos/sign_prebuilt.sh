@@ -13,7 +13,7 @@ VER=$("$PY" -c "import re;print(re.search(r'^version\s*=\s*\"([^\"]+)\"', open('
 IDENTITY=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
 [ -n "$IDENTITY" ] || { echo "No Developer ID Application certificate in the keychain."; exit 1; }
 WORK="$ROOT/build/prebuilt-$ARCH"; rm -rf "$WORK"; mkdir -p "$WORK"
-ditto -x -k "$ZIP" "$WORK"; APP="$WORK/ursoUMAP.app"; DMG="$ROOT/dist/ursoUMAP-$VER-$ARCH.dmg"
+ditto -x -k "$ZIP" "$WORK"; APP="$WORK/ursoUMAP.app"; MACNAME=$([ "$ARCH" = arm64 ] && echo arm64 || echo intel); DMG="$ROOT/dist/ursoUMAP-$VER-mac-$MACNAME.dmg"
 echo "Signing $APP as $IDENTITY"
 ENT="$HERE/entitlements.plist"
 # Apple's timestamp server sometimes refuses a request ("The timestamp service is not available"): try again

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the ursoUMAP desktop app for Linux in three forms, all from the same PyInstaller build:
-#   dist/ursoUMAP-<version>-<arch>.AppImage   one file, runs anywhere (needs FUSE 2)
-#   dist/ursoUMAP-<version>-<arch>.tar.gz     a folder to unpack anywhere, no root needed (install.sh adds a menu entry)
-#   dist/ursoUMAP-<version>-<debarch>.deb     Debian / Ubuntu package: installs to /opt/ursoUMAP, adds the `ursoUMAP` command and a menu entry
+#   dist/ursoUMAP-<version>-linux-<arch>.AppImage   one file, runs anywhere (needs FUSE 2)
+#   dist/ursoUMAP-<version>-linux-<arch>.tar.gz     a folder to unpack anywhere, no root needed (install.sh adds a menu entry)
+#   dist/ursoUMAP-<version>-linux-<debarch>.deb     Debian / Ubuntu package: installs to /opt/ursoUMAP, adds the `ursoUMAP` command and a menu entry
 #
 #   conda activate ursoumap
 #   bash packaging/linux/build_linux.sh
@@ -51,7 +51,7 @@ TOOL="$ROOT/build/appimagetool-$ARCH.AppImage"
 if [ ! -x "$TOOL" ]; then
   curl -fsSL -o "$TOOL" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$ARCH.AppImage"; chmod +x "$TOOL"
 fi
-OUT="$ROOT/dist/ursoUMAP-$VER-$ARCH.AppImage"
+OUT="$ROOT/dist/ursoUMAP-$VER-linux-$ARCH.AppImage"
 ARCH=$ARCH "$TOOL" --appimage-extract-and-run "$APPDIR" "$OUT"
 
 step "Making the .tar.gz"
@@ -93,7 +93,7 @@ Add a menu entry:    ./install.sh          (remove it with ./install.sh --uninst
 Keep this folder where it is after running install.sh, or run install.sh again after moving it.
 Manual: https://github.com/ursomics/ursoUMAP/blob/main/docs/MANUAL.md
 TXT
-TAR="$ROOT/dist/$NAME-$ARCH.tar.gz"
+TAR="$ROOT/dist/$NAME-linux-$ARCH.tar.gz"
 tar -C "$ROOT/build/tar" -czf "$TAR" "$NAME"
 
 step "Making the .deb"
@@ -142,7 +142,7 @@ command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -f 
 exit 0
 POST
   cp "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"; chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
-  DEB="$ROOT/dist/ursoUMAP-$VER-$DEBARCH.deb"
+  DEB="$ROOT/dist/ursoUMAP-$VER-linux-$DEBARCH.deb"
   # xz, not zstd: older Debian dpkg cannot read zstd packages that Ubuntu's dpkg-deb makes by default
   dpkg-deb -Zxz --root-owner-group --build "$PKG" "$DEB"
 fi

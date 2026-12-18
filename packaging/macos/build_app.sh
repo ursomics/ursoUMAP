@@ -30,7 +30,7 @@ done
 PY="${PYTHON:-python}"
 VER=$("$PY" -c "import re;print(re.search(r'^version\s*=\s*\"([^\"]+)\"', open('pyproject.toml').read(), re.M).group(1))")
 ARCH=$(uname -m)
-APP="$ROOT/dist/app/ursoUMAP.app"; DMG="$ROOT/dist/ursoUMAP-$VER-$ARCH.dmg"
+APP="$ROOT/dist/app/ursoUMAP.app"; MACNAME=$([ "$ARCH" = arm64 ] && echo arm64 || echo intel); DMG="$ROOT/dist/ursoUMAP-$VER-mac-$MACNAME.dmg"
 step(){ printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 if [ $SIGN = 1 ] && [ -z "$IDENTITY" ]; then

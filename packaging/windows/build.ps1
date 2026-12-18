@@ -31,7 +31,7 @@ $Iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\I
 if ($Iscc) {
   Write-Host "==> Making installer (Inno Setup)" -ForegroundColor Cyan
   & $Iscc "/DAppVersion=$Ver" "/DSrcDir=$Root\dist\app\ursoUMAP" "/O$Root\dist" packaging\windows\ursoumap.iss
-  $Out = "dist\ursoUMAP-Setup-$Ver.exe"
+  $Out = "dist\ursoUMAP-$Ver-windows-setup.exe"
   if ($env:URSO_SIGN_PFX) { signtool sign /f $env:URSO_SIGN_PFX /p $env:URSO_SIGN_PASS /fd sha256 /tr http://timestamp.digicert.com /td sha256 $Out }
 } else {
   Write-Host "Inno Setup not found: making a zip instead" -ForegroundColor Yellow
